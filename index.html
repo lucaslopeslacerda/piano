@@ -185,6 +185,13 @@ kbd{font-family:inherit;font-size:11.5px;border:1px solid #8a8174;border-bottom-
 .dock.with-sheet #sheet{display:block}
 .dock.with-sheet:not(.nofall) #fall{height:calc(var(--fallH)*.55)}
 .dock.nofall #fall{display:none!important}
+.kst{display:block;width:100%;padding:0 1px;margin-bottom:2px}
+.kst:empty{display:none}
+.piano.staffed{height:210px}
+.staffed .middle .lbl::after{display:none}
+.staffed .middle .lbl{color:var(--accent)}
+.staffed .lbl{font-size:10.5px}
+@media (pointer:coarse){.piano.staffed{height:190px}}
 .dock.nokeys .pscroll .piano{display:none}
 .dock.nokeys #fall{height:calc(var(--fallH)*.8)}
 @media (max-width:600px){.lgrid{grid-template-columns:1fr!important}.pbar .r,#chordHud{display:none}}
@@ -690,7 +697,7 @@ function buildPiano() {
     else { k.className = 'key white' + (m === 60 ? ' middle' : ''); left = wi * ww; width = ww; wi++; }
     k.style.left = left + '%'; k.style.width = width + '%';
     KL[m] = { x: left / 100, w: width / 100, b: isBlack(m) };
-    k.innerHTML = '<span class="mark"></span><span class="lbl"></span>';
+    k.innerHTML = '<span class="mark"></span><span class="kst"></span><span class="lbl"></span>';
     pianoEl.appendChild(k); keyEls[m] = k;
   }
   updateLabels(); setMarks(curMarks);
@@ -698,6 +705,21 @@ function buildPiano() {
   // centrar no Dó central
   const ps = $('#pscroll'); const k60 = keyEls[60];
   if (k60 && ps.scrollWidth > ps.clientWidth) ps.scrollLeft = k60.offsetLeft - ps.clientWidth / 2;
+}
+// mini-pauta em cada tecla branca, como os autocolantes do piano (clave de fá abaixo do Dó central, de sol a partir dele)
+function keyStaffSVG(m) {
+  const treble = m >= 60; let mm = m, oct = '';
+  const st0 = () => dia(mm) - (treble ? dia(64) : dia(43));
+  if (st0() > 13) { mm -= 12; oct = '8va'; } else if (st0() < -5) { mm += 12; oct = '8vb'; }
+  const st = st0(), g = 3, bot = 30, y = bot - st * g / 2;
+  let s = `<svg viewBox="0 0 20 48" width="100%" height="48" style="display:block">`;
+  for (let i = 0; i < 5; i++) s += `<line x1="1" x2="19" y1="${bot - i * g}" y2="${bot - i * g}" stroke="#1d1b18" stroke-width=".5"/>`;
+  for (let k = -2; k >= st; k -= 2) s += `<line x1="11" x2="18" y1="${bot - k * g / 2}" y2="${bot - k * g / 2}" stroke="#1d1b18" stroke-width=".5"/>`;
+  for (let k = 10; k <= st; k += 2) s += `<line x1="11" x2="18" y1="${bot - k * g / 2}" y2="${bot - k * g / 2}" stroke="#1d1b18" stroke-width=".5"/>`;
+  s += clefSVG(treble ? 'treble' : 'bass', treble ? 4 : 13, treble ? bot - g : bot - 3 * g, g).replace(/stroke-width="0\.(\d+)"/g, (a, d) => `stroke-width="0.${d}"`);
+  s += `<ellipse cx="14.5" cy="${y}" rx="2" ry="1.45" transform="rotate(-20 14.5 ${y})" fill="${m === 60 ? '#c2410c' : '#1d1b18'}"/>`;
+  if (oct) s += `<text x="10" y="${oct === '8va' ? 6 : 46}" font-size="4.5" text-anchor="middle" font-style="italic" fill="#6b645a">${oct}</text>`;
+  return s + '</svg>';
 }
 function updateLabels() {
   const mode = S.settings.labels;
@@ -707,7 +729,9 @@ function updateLabels() {
     if (mode === 'none') lbl.innerHTML = '';
     else if (useHelm()) lbl.innerHTML = isBlack(+m) ? '' : helmName(+m);
     else lbl.innerHTML = names[pc] + (pc === 0 ? `<sub>${octOf(+m)}</sub>` : '');
+    const ks = keyEls[m].querySelector('.kst'); ks.innerHTML = S.settings.keyStaff && !isBlack(+m) ? keyStaffSVG(+m) : '';
   }
+  pianoEl.classList.toggle('staffed', !!S.settings.keyStaff);
   $$('#labelSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === mode));
 }
 $('#labelSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.settings.labels = b.dataset.v; save(); updateLabels(); });
@@ -2915,6 +2939,7 @@ function viewDefinicoes(el) {
     <p class="note">O microfone reconhece <b>uma nota de cada vez</b> (melodias), não acordes. Funciona melhor num sítio silencioso e com auscultadores, para a app não se ouvir a si própria. Para acordes e as duas mãos, usa um teclado MIDI.</p></div>
   <div class="card"><h3>Teclado e aspeto</h3><div class="set">
     <span class="k">Tamanho do teclado</span><div class="seg" data-g="range"><button data-v="3">3 oitavas</button><button data-v="4">4 oitavas</button><button data-v="5">61 teclas</button><button data-v="88">88 teclas</button></div>
+    <span class="k">Igual ao meu piano</span><div><button class="btn acc" data-a="mypiano">🎹 Pôr o teclado igual à minha Yamaha</button> <label class="tg" style="margin-left:8px"><input type="checkbox" data-a="kstaff" ${st.keyStaff ? 'checked' : ''}> Mini-pauta em cada tecla</label><p class="note" style="margin:6px 0 0">88 teclas, nomes como nos autocolantes (c¹ = Dó central) e a pauta de cada nota desenhada na tecla.</p></div>
     <span class="k">Nome das oitavas</span><div><div class="seg" data-g="os"><button data-v="sci">Científico (Dó4 = Dó central)</button><button data-v="helm">Como os autocolantes do meu piano (c¹ = Dó central)</button></div><p class="note" style="margin:6px 0 0">A notação “c¹” (Helmholtz) é a dos autocolantes da tua Yamaha: C₁ · C · c · c¹ · c² … Ao escolhê-la, os nomes passam para letras (C D E), como no piano.</p></div>
     <span class="k">Nomes nas teclas</span><div class="seg" data-g="labels"><button data-v="pt">Dó Ré Mi</button><button data-v="en">C D E</button><button data-v="none">Sem nomes</button></div>
     <span class="k">Objetivo diário</span><div class="seg" data-g="goal">${[5, 10, 15, 20, 30, 45].map(g => `<button data-v="${g}">${g} min</button>`).join('')}</div>
@@ -2930,6 +2955,8 @@ function viewDefinicoes(el) {
     if (g === 'range') { st.range = b.dataset.v; applyRange(); } if (g === 'labels') { st.labels = b.dataset.v; updateLabels(); } if (g === 'goal') { st.goal = +b.dataset.v; refreshHud(); } if (g === 'os') { st.octStyle = b.dataset.v; if (b.dataset.v === 'helm') st.labels = 'en'; updateLabels(); }
     save(); segs();
   });
+  A('mypiano').onclick = () => { st.range = '88'; st.octStyle = 'helm'; st.labels = 'en'; st.keyStaff = true; st.hideKeys = false; save(); applyKeysVis(); applyRange(true); segs(); A('kstaff').checked = true; toast('Teclado igual ao teu piano 🎹'); };
+  A('kstaff').onchange = e => { st.keyStaff = e.target.checked; save(); updateLabels(); updateDockH(); };
   A('midi').onclick = async () => { const err = await connectMIDI(); R('midi').textContent = err || (midiNames.length ? 'Ligado: ' + midiNames.join(', ') : 'Permissão dada, mas não encontrei nenhum teclado. Liga-o por USB/Bluetooth.'); };
   cur.onDevices = () => { R('midi').textContent = midiNames.length ? 'Ligado: ' + midiNames.join(', ') : 'Nenhum teclado ligado.'; };
   A('ms').onchange = e => { st.midiSound = e.target.checked; save(); };
