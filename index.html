@@ -584,7 +584,12 @@ function midiOutSilence() { midiOuts.forEach(o => { try { if (o.clear) o.clear()
 function playNote(m, dur, v = 0.75, when = 0, opts = {}) {
   if (useMidiOut() && !opts.inst) { midiOutNote(m, dur, v, when); if (!opts.noLight) lightKey(m, when, dur, opts.cls); ac(); return { stop() { } }; }
   const c = ac(); const t = c.currentTime + when;
-  const vo = startVoice(m, v, t, opts.inst); vo.stop(t + dur); sched.push(vo);
+  // limite de vozes: nunca mais de 32 sons programados a soar ao mesmo tempo (evita estalos e bloqueios)
+  const now = c.currentTime;
+  if (sched.length > 60) sched = sched.filter(x => x.end > now);
+  const playing = sched.filter(x => x.start <= now + 0.05 && x.end > now);
+  if (playing.length >= 32) { playing.sort((a, b) => a.start - b.start); playing.slice(0, playing.length - 31).forEach(x => { x.stop(now + 0.02); x.end = now; }); }
+  const vo = startVoice(m, v, t, opts.inst); vo.stop(t + dur); vo.start = t; vo.end = t + dur; sched.push(vo);
   if (!opts.noLight) lightKey(m, when, dur, opts.cls);
   return vo;
 }
@@ -593,6 +598,19 @@ function clearTimers() {
   if (AE.ctx) { const now = AE.ctx.currentTime; sched.forEach(v => v.stop(now)); }
   sched = []; if (midiOuts.length) midiOutSilence();
   $$('.key.f-play,.key.f-playL').forEach(k => k.classList.remove('f-play', 'f-playL'));
+}
+// tocar uma lista longa de notas aos poucos (agenda só o próximo segundo de cada vez)
+function streamNotes(notes, opts = {}) {
+  if (!opts.keep) clearTimers();
+  const list = notes.slice().sort((a, b) => a.t - b.t), N = list.length; let i = 0;
+  const start = performance.now() / 1000 + 0.15;
+  const tick = () => {
+    const now = performance.now() / 1000 - start;
+    while (i < N && list[i].t < now + 0.8) { const n = list[i++]; playNote(n.m, Math.max(0.1, n.d), n.v || 0.7, Math.max(0, n.t - now), { cls: opts.cls ? opts.cls(n) : undefined }); }
+    if (i >= N) { clearInterval(iv); if (opts.onEnd) later(opts.onEnd, Math.max(0, (list[N - 1].t + list[N - 1].d - now)) * 1000); }
+  };
+  const iv = setInterval(tick, 120); timers.push(iv); tick();
+  return start;
 }
 function playSeq(steps, bpm = 100, opts = {}) {
   if (!opts.keep) clearTimers();
@@ -1909,7 +1927,7 @@ function importDialog(el, r) {
   const R2 = () => assignHands(r.notes, parts, split);
   $$('select[data-k]', el).forEach(sel => sel.onchange = () => { parts.find(p => p.k === sel.dataset.k).hand = sel.value; $('[data-r=splitrow]', el).style.display = parts.some(p => p.hand === 'split') ? '' : 'none'; });
   const sp = $('[data-a=split]', el); if (sp) sp.onchange = () => { split = +sp.value; };
-  $('[data-a=prev]', el).onclick = () => { clearTimers(); R2().filter(n => n.t < 12).forEach(n => playNote(n.m, Math.min(n.d, 2), n.v || .7, n.t + 0.05, { cls: n.h === 'L' ? 'f-playL' : 'f-play' })); };
+  $('[data-a=prev]', el).onclick = () => { streamNotes(R2().filter(n => n.t < 12).map(n => ({ ...n, d: Math.min(n.d, 2) })), { cls: n => n.h === 'L' ? 'f-playL' : 'f-play' }); };
   $('[data-a=save]', el).onclick = () => {
     const notes = R2(); if (!notes.length) { toast('Escolhe pelo menos uma parte.'); return; }
     const id = storeImported($('[data-a=title]', el).value.trim() || 'Música', notes, r.beat, 'Ficheiro MIDI'); pendingImport = null; go('musicas', id);
@@ -2501,7 +2519,7 @@ function viewLetras(el, arg) {
   $('[data-a=oct]', el).onchange = e => { O.oct = e.target.checked; render(); };
   $('[data-a=play]', el).onclick = () => {
     clearTimers(); ac();
-    song.notes.forEach(n => { if (O.hand === 'B' || n.h === O.hand) playNote(n.m, Math.max(0.12, n.d), n.v || 0.7, 0.1 + n.t, { cls: n.h === 'L' ? 'f-playL' : 'f-play' }); });
+    streamNotes(song.notes.filter(n => O.hand === 'B' || n.h === O.hand).map(n => ({ ...n, t: n.t + 0.1 })), { keep: true, cls: n => n.h === 'L' ? 'f-playL' : 'f-play' });
     for (let b = 0; b < nBars; b++) later(() => { $$('.lbar', el).forEach(x => x.style.borderColor = +x.dataset.bar === b ? 'var(--accent)' : ''); const cur2 = $(`.lbar[data-bar="${b}"]`, el); if (cur2 && b % O.perLine === 0) cur2.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, (0.1 + b * barLen) * 1000);
   };
   $('[data-a=stop]', el).onclick = () => { clearTimers(); $$('.lbar', el).forEach(x => x.style.borderColor = ''); };
@@ -2827,7 +2845,7 @@ function viewLivre(el) {
     const b = e.target.closest('button'); if (!b) return;
     const i = +(b.dataset.p ?? b.dataset.x ?? b.dataset.s ?? b.dataset.d); const r = S.recs[i]; if (!r) return;
     const ns = recToNotes(r.ev);
-    if (b.dataset.p != null) { clearTimers(); ns.forEach(n => playNote(n.m, n.d, n.v, n.t + 0.05)); }
+    if (b.dataset.p != null) { streamNotes(ns); }
     if (b.dataset.x != null) download(makeMidi(ns), r.name.replace(/[^\w\- ]+/g, '') + '.mid', 'audio/midi');
     if (b.dataset.s != null) { const id = storeImported(r.name, ns.map(n => ({ ...n, h: n.m >= 60 ? 'R' : 'L' })), null, 'A tua gravação'); go('musicas', id); }
     if (b.dataset.d != null) { S.recs.splice(i, 1); save(); list(); }
