@@ -1747,7 +1747,7 @@ async function loadCloudSong(id) {
   if (cloudParsed[id] && cloudParsed[id].sha === f.sha) return cloudParsed[id];
   const r = await fetch(f.url); if (!r.ok) throw new Error('erro ' + r.status);
   const m = parseMidi(await r.arrayBuffer());
-  const notes = m.notes.filter(n => n.h).map(n => ({ m: n.m, t: n.t, d: n.d, h: n.h, v: n.v || .7 }));
+  const notes = m.notes.filter(n => n.h === 'R' || n.h === 'L').map(n => ({ m: n.m, t: n.t, d: n.d, h: n.h, v: n.v || .7 }));
   return (cloudParsed[id] = { id, sha: f.sha, title: f.name, by: 'Biblioteca (GitHub)', lvl: 0, notes, dur: Math.max(...notes.map(n => n.t + n.d)), beat: m.beat, bpb: 4, imported: true });
 }
 function storeImported(title, notes, beat, by) {
@@ -1806,7 +1806,15 @@ function parseMidi(buf) {
   const keys = [...new Set(notes.map(n => n.tr + ':' + n.ch))];
   const parts = keys.map(k => { const ns = notes.filter(n => n.tr + ':' + n.ch === k); const tr = +k.split(':')[0]; return { k, name: tnames[tr] || ('Pista ' + (tr + 1)), n: ns.length, avg: ns.reduce((a, n) => a + n.m, 0) / ns.length, lo: Math.min(...ns.map(n => n.m)), hi: Math.max(...ns.map(n => n.m)) }; }).sort((a, b) => b.avg - a.avg);
   notes.forEach(n => n.k = n.tr + ':' + n.ch);
-  parts.forEach((pt, i) => pt.hand = parts.length === 1 ? 'split' : i === 0 ? 'R' : i === 1 ? 'L' : (pt.avg >= 60 ? 'R' : 'L'));
+  // usar só as pistas de piano quando existem (ficheiros “de banda” trazem violino, baixo, guitarras…)
+  const isPiano = nm2 => /piano|pno|keys|keyboard|klavier|rhodes|grand/i.test(nm2);
+  const total = notes.length;
+  let use = parts.filter(pt => isPiano(pt.name));
+  const pianoTotal = use.reduce((x, pt) => x + pt.n, 0); use = use.filter(pt => pt.n >= 0.12 * pianoTotal);
+  if (!use.length) { use = parts.filter(pt => pt.n >= 0.05 * total); if (!use.length) use = parts; }
+  parts.forEach(pt => pt.hand = 'off');
+  if (use.length === 1) use[0].hand = 'split';
+  else { const hi = use[0].avg, lo = use[use.length - 1].avg; use.forEach((pt, i) => pt.hand = i === 0 ? 'R' : i === use.length - 1 ? 'L' : (pt.avg >= (hi + lo) / 2 ? 'R' : 'L')); }
   assignHands(notes, parts, 60);
   const t0 = Math.min(...notes.map(n => n.t)); notes.forEach(n => n.t -= t0);
   notes.sort((a, b) => a.t - b.t || a.m - b.m);
