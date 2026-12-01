@@ -6,10 +6,13 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#24201c">
+<meta name="color-scheme" content="only light">
+<meta name="darkreader-lock">
 <title>Piano do Zero</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=DM+Sans:wght@400;500;700&family=Noto+Music&display=swap" rel="stylesheet">
 <style>
+html{color-scheme:only light}
 :root{
   --bg:#f6f1e7; --panel:#fffdf8; --ink:#1d1b18; --muted:#6b645a; --line:#e3dacb;
   --accent:#c2410c; --accent-soft:#fde4d3; --blue:#1d4ed8; --blue-soft:#dbe6ff;
@@ -182,6 +185,9 @@ kbd{font-family:inherit;font-size:11.5px;border:1px solid #8a8174;border-bottom-
 .dock.with-sheet #sheet{display:block}
 .dock.with-sheet:not(.nofall) #fall{height:calc(var(--fallH)*.55)}
 .dock.nofall #fall{display:none!important}
+.dock.nokeys .pscroll .piano{display:none}
+.dock.nokeys #fall{height:calc(var(--fallH)*.8)}
+@media (max-width:600px){.lgrid{grid-template-columns:1fr!important}.pbar .r,#chordHud{display:none}}
 .piano{position:relative;height:170px;user-select:none;-webkit-user-select:none;touch-action:none}
 .key{position:absolute;top:0;border-radius:0 0 7px 7px;cursor:pointer;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
 .key.white{height:100%;background:linear-gradient(#fffefb,#efe9dd);border:1px solid #24201c;z-index:1}
@@ -248,6 +254,7 @@ body.midi-on #pianoHint{display:inline}
 <div class="dock" id="dock">
   <div class="pbar">
     <div class="l">
+      <button class="badge" id="keysToggle" title="Mostrar/esconder o teclado do ecrã" style="border:0;cursor:pointer">⌨︎ Teclado</button>
       <div class="seg" id="labelSeg"><button data-v="pt">Dó Ré Mi</button><button data-v="en">C D E</button><button data-v="none">Sem nomes</button></div>
       <span class="badge" id="susBadge" title="Pedal de sustentação: barra de espaço ou pedal MIDI">Pedal</span>
       <span class="badge" id="midiBadge">MIDI</span>
@@ -863,6 +870,9 @@ function updateBadges() {
   const mi = $('#micBadge'); mi.classList.toggle('on', Mic.on); mi.textContent = Mic.on ? '🎤 a ouvir' : 'Micro';
 }
 $('#midiBadge').onclick = () => go('definicoes');
+function applyKeysVis() { $('#dock').classList.toggle('nokeys', !!S.settings.hideKeys); $('#keysToggle').textContent = S.settings.hideKeys ? '⌨︎ Mostrar teclado' : '⌨︎ Esconder teclado'; if (typeof updateDockH === 'function') updateDockH(); }
+$('#keysToggle').onclick = () => { S.settings.hideKeys = !S.settings.hideKeys; save(); applyKeysVis(); };
+setTimeout(applyKeysVis, 0);
 $('#micBadge').onclick = () => go('definicoes');
 
 // acorde em tempo real
@@ -2484,6 +2494,7 @@ function viewLetras(el, arg) {
   const nmOf = m => O.helm ? helmName(m, flats ? FLAT_EN : NAMES_EN) : NM()[pcOf(m)] + (O.oct ? `<sub>${octOf(m)}</sub>` : '');
   const txtOf = m => O.helm ? helmName(m, flats ? FLAT_EN : NAMES_EN) : NM()[pcOf(m)] + (O.oct ? octOf(m) : '');
   const dense = groups.length / nBars > 9; if (dense) O.perLine = 2;
+  if (window.innerWidth < 600) O.perLine = 1;
   el.innerHTML = `<div class="kicker no-print"><a href="#letras" style="color:inherit">← Notas por letras</a></div>
   <h2>${esc(song.title)}</h2>
   <div class="ctrls no-print">
@@ -2493,27 +2504,45 @@ function viewLetras(el, arg) {
     <div class="grp">Compassos por linha <div class="seg" data-g="pl"><button data-v="2">2</button><button data-v="4">4</button><button data-v="8">8</button></div></div>
   </div>
   <div class="row no-print"><button class="btn" data-a="play">▶ Ouvir</button><button class="btn ghost" data-a="stop">■ Parar</button><button class="btn ghost" data-a="print">🖨 Imprimir</button><button class="btn ghost" data-a="copy">📋 Copiar como texto</button><button class="btn ghost" data-a="player">🎵 Abrir no leitor</button></div>
-  <div class="card no-print" style="margin-top:12px"><p class="note" style="margin:0"><b>Como ler:</b> cada caixa é um compasso (${song.bpb || 4} tempos). <span style="color:var(--blue);font-weight:700">Azul</span> = mão direita, <span style="color:var(--accent);font-weight:700">laranja</span> = mão esquerda. Lê da esquerda para a direita; as caixas mais largas são notas mais longas. Notas empilhadas tocam-se <b>juntas</b> (acorde). ${useHelm() ? 'As oitavas estão escritas como nos autocolantes do teu piano: <b>c¹</b> é o Dó central, <b>c</b> a oitava abaixo, <b>C</b> a seguinte; <b>c²</b> é a oitava acima.' : 'O número pequeno é a oitava: <b>4</b> é a do Dó central, 3 é abaixo, 5 é acima.'} Toca numa nota para a ouvir e ver no teclado.</p></div>
+  <div class="card no-print" style="margin-top:12px"><p class="note" style="margin:0"><b>Como ler:</b> cada caixa é um compasso (${song.bpb || 4} tempos). <span style="color:var(--blue);font-weight:700">Azul</span> = mão direita, <span style="color:var(--accent);font-weight:700">laranja</span> = mão esquerda. Lê da esquerda para a direita; as caixas mais largas são notas mais longas. Notas empilhadas tocam-se <b>juntas</b> (acorde). <b>×4</b> = repete esse grupo 4 vezes; <b>↺</b> = o compasso é igual ao anterior. ${useHelm() ? 'As oitavas estão escritas como nos autocolantes do teu piano: <b>c¹</b> é o Dó central, <b>c</b> a oitava abaixo, <b>C</b> a seguinte; <b>c²</b> é a oitava acima.' : 'O número pequeno é a oitava: <b>4</b> é a do Dó central, 3 é abaixo, 5 é acima.'} Toca numa nota para a ouvir e ver no teclado.</p></div>
   <div data-r="bars"></div><div class="fb" data-r="fb"></div>`;
   function seg(g, v) { $$(`[data-g=${g}] button`, el).forEach(b => b.classList.toggle('on', b.dataset.v === String(v))); }
   function render() {
     seg('hand', O.hand); seg('names', O.names); seg('pl', O.perLine); seg('os', O.helm ? 'helm' : O.oct ? 'sci' : 'none');
     const show = g => O.hand === 'B' || g.h === O.hand;
-    let html = `<div style="display:grid;grid-template-columns:repeat(${O.perLine},minmax(0,1fr));gap:8px">`;
+    let html = `<div class="lgrid" style="display:grid;grid-template-columns:repeat(${O.perLine},minmax(0,1fr));gap:8px">`;
+    const rows = ['R', 'L'].filter(h => (O.hand === 'B' || O.hand === h) && groups.some(g => g.h === h));
+    const barGroups = (b, h) => groups.filter(g => g.h === h && show(g) && g.t >= b * barLen - 0.02 && g.t < (b + 1) * barLen - 0.02);
+    // assinatura do compasso (notas + tempo relativo) para detetar compassos repetidos
+    const sig = b => rows.map(h => barGroups(b, h).map(g => g.ms.join('+') + '@' + Math.round((g.t - b * barLen) / beat * 4)).join(' ')).join('|');
+    let runStart = 0;
     for (let b = 0; b < nBars; b++) {
       const b0 = b * barLen, b1 = b0 + barLen;
-      const rows = ['R', 'L'].filter(h => (O.hand === 'B' || O.hand === h) && groups.some(g => g.h === h));
+      if (b > 0 && sig(b) === sig(b - 1) && sig(b).replace(/\|/g, '').length) {
+        html += `<div class="lbar" data-bar="${b}" style="border:1.5px dashed var(--line);border-radius:10px;background:#fbf8f2;padding:4px 6px 6px;display:flex;flex-direction:column;justify-content:center;align-items:center;color:var(--muted);min-height:60px">
+          <div style="font-size:10px;font-weight:700;align-self:flex-start">${b + 1}</div><div style="font-weight:700;font-size:14px">↺ igual ao compasso ${runStart + 1}</div></div>`;
+        continue;
+      }
+      runStart = b;
       html += `<div class="lbar" data-bar="${b}" style="border:1.5px solid var(--line);border-radius:10px;background:#fff;padding:4px 6px 6px;break-inside:avoid">
         <div style="font-size:10px;color:var(--muted);font-weight:700">${b + 1}</div>`;
       rows.forEach(h => {
-        const gs = groups.filter(g => g.h === h && show(g) && g.t >= b0 - 0.02 && g.t < b1 - 0.02);
+        let gs = barGroups(b, h);
+        // padrão que se repete dentro do compasso → mostrar uma vez com “×N”
+        let times = 1;
+        const tok = gs.map(g => g.ms.join('+'));
+        for (let p = 1; p <= tok.length / 2; p++) {
+          if (tok.length % p) continue;
+          if (tok.every((x, i) => x === tok[i % p])) { times = tok.length / p; gs = gs.slice(0, p); break; }
+        }
         html += `<div style="display:flex;flex-wrap:wrap;gap:3px;align-items:flex-start;min-height:24px;padding:3px 0;${h === 'L' && rows.length > 1 ? 'border-top:1px dashed var(--line);' : ''}">`;
         if (!gs.length) html += `<span style="color:var(--line);font-size:12px;padding:2px 4px">—</span>`;
         gs.forEach(g => {
           const col = h === 'L' ? 'var(--accent)' : 'var(--blue)', bg = h === 'L' ? 'var(--accent-soft)' : 'var(--blue-soft)';
           const grow = clamp(Math.min(g.d, b1 - g.t) / beat, 0.25, 4);
-          html += `<button class="lnote" data-ms="${g.ms.join(',')}" data-d="${g.d}" style="flex:${grow} 0 auto;min-width:${dense ? 34 : 40}px;border:1.5px solid ${col};background:${bg};color:${col};border-radius:6px;font:700 12px/15px 'DM Sans',sans-serif;padding:2px 4px;text-align:left;white-space:nowrap;cursor:pointer">${g.ms.slice().sort((a, c) => c - a).map(nmOf).join('<br>')}</button>`;
+          html += `<button class="lnote" data-ms="${g.ms.join(',')}" data-d="${g.d}" style="flex:${times > 1 ? 0 : grow} 0 auto;min-width:${dense ? 34 : 40}px;border:1.5px solid ${col};background:${bg};color:${col};border-radius:6px;font:700 12px/15px 'DM Sans',sans-serif;padding:2px 4px;text-align:left;white-space:nowrap;cursor:pointer">${g.ms.slice().sort((a, c) => c - a).map(nmOf).join('<br>')}</button>`;
         });
+        if (times > 1) html += `<span style="align-self:center;font:800 15px 'DM Sans',sans-serif;color:${h === 'L' ? 'var(--accent)' : 'var(--blue)'};padding:0 4px">×${times}</span>`;
         html += `</div>`;
       });
       html += `</div>`;
