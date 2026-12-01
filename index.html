@@ -185,6 +185,10 @@ kbd{font-family:inherit;font-size:11.5px;border:1px solid #8a8174;border-bottom-
 .dock.with-sheet #sheet{display:block}
 .dock.with-sheet:not(.nofall) #fall{height:calc(var(--fallH)*.55)}
 .dock.nofall #fall{display:none!important}
+.lnum{border:0;background:none;font:700 11px 'DM Sans',sans-serif;color:var(--muted);padding:2px 4px;border-radius:6px;cursor:pointer}
+.lnum:hover{background:var(--accent-soft);color:var(--accent)}
+.lnote.cur{outline:3px solid var(--ok);outline-offset:1px;background:var(--ok-soft)!important;color:var(--ok)!important;border-color:var(--ok)!important;transform:scale(1.08)}
+.lnote.done{opacity:.35}
 .kst{display:block;width:100%;padding:0 1px;margin-bottom:2px}
 .kst:empty{display:none}
 .piano.staffed{height:210px}
@@ -1703,6 +1707,14 @@ function buildSong(def) {
 }
 const SONGS = SONG_DEFS.map(buildSong);
 function importedSongs() { return S.imported.map(s => ({ id: s.id, title: s.title, by: s.by || 'Importada', lvl: 0, notes: s.n.map(([m, t, d, h]) => ({ m, t, d, h: h ? 'L' : 'R', v: 0.7 })), dur: s.dur, beat: s.beat || null, bpb: 4, imported: true })); }
+// correção das mãos guardada por música: 'file' (como no ficheiro), 'swap' (trocar), 'split' (dividir numa nota)
+function handFixOf(id) { return (S.handFix && S.handFix[id]) || { mode: 'file', split: 60 }; }
+function handFixed(song) {
+  const f = handFixOf(song.id);
+  if (f.mode === 'swap') return song.notes.map(n => ({ ...n, h: n.h === 'L' ? 'R' : 'L' }));
+  if (f.mode === 'split') return song.notes.map(n => ({ ...n, h: n.m >= f.split ? 'R' : 'L' }));
+  return song.notes;
+}
 function findSong(id) { return SONGS.find(s => s.id === id) || importedSongs().find(s => s.id === id) || cloudParsed[id]; }
 /* ---------- Biblioteca partilhada: pasta "musicas" do repositório GitHub ---------- */
 const strHash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return h.toString(36); };
@@ -2002,7 +2014,7 @@ function importDialog(el, r) {
 }
 
 function songPlayer(el, song) {
-  const notes = song.notes.map(n => ({ ...n }));
+  const notes = handFixed(song).map(n => ({ ...n }));
   const N = notes.length;
   const lo = Math.min(...notes.map(n => n.m)), hi = Math.max(...notes.map(n => n.m));
   needRange(lo, hi);
@@ -2528,15 +2540,20 @@ function viewLetras(el, arg) {
     el.innerHTML = '<p class="fb bad">Música não encontrada.</p>'; return;
   }
   const flats = keyUsesFlats(song.notes);
-  const O = { hand: 'B', oct: true, helm: useHelm(), names: S.settings.labels === 'en' ? 'en' : 'pt', perLine: 4 };
+  const O = { hand: 'B', oct: true, helm: useHelm(), names: S.settings.labels === 'en' ? 'en' : 'pt', perLine: 4, speed: 1, practice: false };
   const beat = song.beat || 0.5, barLen = (song.bpb || 4) * beat;
   // agrupar notas simultâneas da mesma mão (acordes)
-  const groups = [];
-  song.notes.slice().sort((a, b) => (a.h > b.h) - (a.h < b.h) || a.t - b.t || a.m - b.m).forEach(n => {
-    const g = groups[groups.length - 1];
-    if (g && g.h === n.h && Math.abs(g.t - n.t) < 0.04) { if (!g.ms.includes(n.m)) g.ms.push(n.m); g.d = Math.max(g.d, n.d); }
-    else groups.push({ h: n.h, t: n.t, d: n.d, ms: [n.m] });
-  });
+  let notesH = handFixed(song), groups = [];
+  function buildGroups() {
+    notesH = handFixed(song); groups = [];
+    notesH.slice().sort((a, b) => (a.h > b.h) - (a.h < b.h) || a.t - b.t || a.m - b.m).forEach(n => {
+      const g = groups[groups.length - 1];
+      if (g && g.h === n.h && Math.abs(g.t - n.t) < 0.04) { if (!g.ms.includes(n.m)) g.ms.push(n.m); g.d = Math.max(g.d, n.d); }
+      else groups.push({ h: n.h, t: n.t, d: n.d, ms: [n.m] });
+    });
+    groups.forEach((g, i) => g.gi = i);
+  }
+  buildGroups();
   const nBars = Math.max(1, Math.ceil((song.dur - 0.01) / barLen));
   const NM = () => O.names === 'en' ? (flats ? FLAT_EN : NAMES_EN) : (flats ? FLAT_PT : NAMES_PT);
   const nmOf = m => O.helm ? helmName(m, flats ? FLAT_EN : NAMES_EN) : NM()[pcOf(m)] + (O.oct ? `<sub>${octOf(m)}</sub>` : '');
@@ -2549,14 +2566,21 @@ function viewLetras(el, arg) {
     <div class="grp">Mão <div class="seg" data-g="hand"><button data-v="R">Direita</button><button data-v="L">Esquerda</button><button data-v="B">Ambas</button></div></div>
     <div class="grp">Nomes <div class="seg" data-g="names"><button data-v="pt">Dó Ré Mi</button><button data-v="en">C D E</button></div></div>
     <div class="grp">Oitavas <div class="seg" data-g="os"><button data-v="sci">Dó4 / C4</button><button data-v="helm">Como no meu piano (c¹)</button><button data-v="none">Sem número</button></div></div>
-    <div class="grp">Compassos por linha <div class="seg" data-g="pl"><button data-v="2">2</button><button data-v="4">4</button><button data-v="8">8</button></div></div>
+    <div class="grp">Compassos por linha <div class="seg" data-g="pl"><button data-v="1">1</button><button data-v="2">2</button><button data-v="4">4</button><button data-v="8">8</button></div></div>
   </div>
-  <div class="row no-print"><button class="btn" data-a="play">▶ Ouvir</button><button class="btn ghost" data-a="stop">■ Parar</button><button class="btn ghost" data-a="print">🖨 Imprimir</button><button class="btn ghost" data-a="copy">📋 Copiar como texto</button><button class="btn ghost" data-a="player">🎵 Abrir no leitor</button></div>
-  <div class="card no-print" style="margin-top:12px"><p class="note" style="margin:0"><b>Como ler:</b> cada caixa é um compasso (${song.bpb || 4} tempos). <span style="color:var(--blue);font-weight:700">Azul</span> = mão direita, <span style="color:var(--accent);font-weight:700">laranja</span> = mão esquerda. Lê da esquerda para a direita; as caixas mais largas são notas mais longas. Notas empilhadas tocam-se <b>juntas</b> (acorde). <b>×4</b> = repete esse grupo 4 vezes; <b>↺</b> = o compasso é igual ao anterior. ${useHelm() ? 'As oitavas estão escritas como nos autocolantes do teu piano: <b>c¹</b> é o Dó central, <b>c</b> a oitava abaixo, <b>C</b> a seguinte; <b>c²</b> é a oitava acima.' : 'O número pequeno é a oitava: <b>4</b> é a do Dó central, 3 é abaixo, 5 é acima.'} Toca numa nota para a ouvir e ver no teclado.</p></div>
+  <div class="ctrls no-print">
+    <div class="grp">Mãos <div class="seg" data-g="hf"><button data-v="file">Como no ficheiro</button><button data-v="swap">⇄ Trocar</button><button data-v="split">Dividir em</button></div>
+      <select data-a="split">${[43, 48, 53, 55, 57, 59, 60, 62, 64, 65, 67].map(m => `<option value="${m}">${fullName(m)}</option>`).join('')}</select></div>
+    <div class="grp">Velocidade <div class="seg" data-g="spd"><button data-v="0.5">0,5×</button><button data-v="0.75">0,75×</button><button data-v="1">1×</button></div></div>
+  </div>
+  <div class="row no-print"><button class="btn acc" data-a="practice">🎹 Praticar no piano</button><button class="btn" data-a="play">▶ Ouvir</button><button class="btn ghost" data-a="stop">■ Parar</button><button class="btn ghost" data-a="print">🖨 Imprimir</button><button class="btn ghost" data-a="copy">📋 Copiar como texto</button><button class="btn ghost" data-a="player">🎵 Abrir no leitor</button></div>
+  <div class="card no-print" style="margin-top:12px"><p class="note" style="margin:0"><b>Como ler:</b> cada caixa é um compasso (${song.bpb || 4} tempos). <span style="color:var(--blue);font-weight:700">Azul</span> = mão direita, <span style="color:var(--accent);font-weight:700">laranja</span> = mão esquerda. Lê da esquerda para a direita; as caixas mais largas são notas mais longas. Notas empilhadas tocam-se <b>juntas</b> (acorde). <b>×4</b> = repete esse grupo 4 vezes; <b>↺</b> = o compasso é igual ao anterior. ${useHelm() ? 'As oitavas estão escritas como nos autocolantes do teu piano: <b>c¹</b> é o Dó central, <b>c</b> a oitava abaixo, <b>C</b> a seguinte; <b>c²</b> é a oitava acima.' : 'O número pequeno é a oitava: <b>4</b> é a do Dó central, 3 é abaixo, 5 é acima.'} Toca numa nota para a ouvir e no <b>número do compasso</b> para ouvir só esse compasso. Em <b>Praticar no piano</b>, a caixa verde é a próxima a tocar e só avança quando carregas nas teclas certas.</p></div>
+  <div class="card task no-print" data-r="pp" style="display:none;position:sticky;top:-26px;z-index:3;margin-top:12px"></div>
   <div data-r="bars"></div><div class="fb" data-r="fb"></div>`;
   function seg(g, v) { $$(`[data-g=${g}] button`, el).forEach(b => b.classList.toggle('on', b.dataset.v === String(v))); }
   function render() {
-    seg('hand', O.hand); seg('names', O.names); seg('pl', O.perLine); seg('os', O.helm ? 'helm' : O.oct ? 'sci' : 'none');
+    seg('hand', O.hand); seg('names', O.names); seg('pl', O.perLine); seg('os', O.helm ? 'helm' : O.oct ? 'sci' : 'none'); seg('spd', O.speed);
+    const hf = handFixOf(song.id); seg('hf', hf.mode); $('[data-a=split]', el).value = hf.split; $('[data-a=split]', el).style.display = hf.mode === 'split' ? '' : 'none';
     const show = g => O.hand === 'B' || g.h === O.hand;
     let html = `<div class="lgrid" style="display:grid;grid-template-columns:repeat(${O.perLine},minmax(0,1fr));gap:8px">`;
     const rows = ['R', 'L'].filter(h => (O.hand === 'B' || O.hand === h) && groups.some(g => g.h === h));
@@ -2566,20 +2590,20 @@ function viewLetras(el, arg) {
     let runStart = 0;
     for (let b = 0; b < nBars; b++) {
       const b0 = b * barLen, b1 = b0 + barLen;
-      if (b > 0 && sig(b) === sig(b - 1) && sig(b).replace(/\|/g, '').length) {
+      if (!O.practice && b > 0 && sig(b) === sig(b - 1) && sig(b).replace(/\|/g, '').length) {
         html += `<div class="lbar" data-bar="${b}" style="border:1.5px dashed var(--line);border-radius:10px;background:#fbf8f2;padding:4px 6px 6px;display:flex;flex-direction:column;justify-content:center;align-items:center;color:var(--muted);min-height:60px">
-          <div style="font-size:10px;font-weight:700;align-self:flex-start">${b + 1}</div><div style="font-weight:700;font-size:14px">↺ igual ao compasso ${runStart + 1}</div></div>`;
+          <button class="lnum" data-bar="${b}" style="align-self:flex-start">${b + 1} ▶</button><div style="font-weight:700;font-size:14px">↺ igual ao compasso ${runStart + 1}</div></div>`;
         continue;
       }
       runStart = b;
       html += `<div class="lbar" data-bar="${b}" style="border:1.5px solid var(--line);border-radius:10px;background:#fff;padding:4px 6px 6px;break-inside:avoid">
-        <div style="font-size:10px;color:var(--muted);font-weight:700">${b + 1}</div>`;
+        <button class="lnum" data-bar="${b}">${b + 1} ▶</button>`;
       rows.forEach(h => {
         let gs = barGroups(b, h);
         // padrão que se repete dentro do compasso → mostrar uma vez com “×N”
         let times = 1;
         const tok = gs.map(g => g.ms.join('+'));
-        for (let p = 1; p <= tok.length / 2; p++) {
+        for (let p = 1; !O.practice && p <= tok.length / 2; p++) {
           if (tok.length % p) continue;
           if (tok.every((x, i) => x === tok[i % p])) { times = tok.length / p; gs = gs.slice(0, p); break; }
         }
@@ -2588,7 +2612,7 @@ function viewLetras(el, arg) {
         gs.forEach(g => {
           const col = h === 'L' ? 'var(--accent)' : 'var(--blue)', bg = h === 'L' ? 'var(--accent-soft)' : 'var(--blue-soft)';
           const grow = clamp(Math.min(g.d, b1 - g.t) / beat, 0.25, 4);
-          html += `<button class="lnote" data-ms="${g.ms.join(',')}" data-d="${g.d}" style="flex:${times > 1 ? 0 : grow} 0 auto;min-width:${dense ? 34 : 40}px;border:1.5px solid ${col};background:${bg};color:${col};border-radius:6px;font:700 12px/15px 'DM Sans',sans-serif;padding:2px 4px;text-align:left;white-space:nowrap;cursor:pointer">${g.ms.slice().sort((a, c) => c - a).map(nmOf).join('<br>')}</button>`;
+          html += `<button class="lnote" data-gi="${g.gi}" data-ms="${g.ms.join(',')}" data-d="${g.d}" style="flex:${times > 1 ? 0 : grow} 0 auto;min-width:${dense ? 34 : 40}px;border:1.5px solid ${col};background:${bg};color:${col};border-radius:6px;font:700 12px/15px 'DM Sans',sans-serif;padding:2px 4px;text-align:left;white-space:nowrap;cursor:pointer">${g.ms.slice().sort((a, c) => c - a).map(nmOf).join('<br>')}</button>`;
         });
         if (times > 1) html += `<span style="align-self:center;font:800 15px 'DM Sans',sans-serif;color:${h === 'L' ? 'var(--accent)' : 'var(--blue)'};padding:0 4px">×${times}</span>`;
         html += `</div>`;
@@ -2596,21 +2620,68 @@ function viewLetras(el, arg) {
       html += `</div>`;
     }
     $('[data-r=bars]', el).innerHTML = html + '</div>';
+    if (O.practice) showStep(false);
+  }
+  // ---------- praticar no piano ----------
+  let steps = [], si = 0, pressed = new Set(), errs = 0, t0prac = 0;
+  function buildSteps() {
+    const gs = groups.filter(g => O.hand === 'B' || g.h === O.hand).sort((a, b) => a.t - b.t);
+    steps = [];
+    gs.forEach(g => { const st = steps[steps.length - 1]; if (st && Math.abs(st.t - g.t) < 0.04) { st.gis.push(g.gi); g.ms.forEach(m => st.need.add(m)); } else steps.push({ t: g.t, gis: [g.gi], need: new Set(g.ms) }); });
+  }
+  const chipsOf = st => st ? st.gis.map(gi => $(`.lnote[data-gi="${gi}"]`, el)).filter(Boolean) : [];
+  function showStep(scroll = true) {
+    $$('.lnote.cur', el).forEach(x => x.classList.remove('cur'));
+    for (let k = 0; k < si; k++) chipsOf(steps[k]).forEach(x => x.classList.add('done'));
+    const st = steps[si], pp = $('[data-r=pp]', el);
+    if (!st) { setMarks({}); pp.innerHTML = `<b>🎉 Chegaste ao fim!</b> ${errs ? errs + ' engano' + (errs > 1 ? 's' : '') : 'sem enganos'} · ${Math.round((performance.now() - t0prac) / 1000)} s <button class="btn sm" data-a="restart">↺ Recomeçar</button>`; return; }
+    const cs = chipsOf(st); cs.forEach(x => { x.classList.add('cur'); x.classList.remove('done'); });
+    if (scroll && cs[0]) cs[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const mk = {}; st.need.forEach(m => mk[m] = { c: pressed.has(m) ? 'ok' : 'hl', t: '●' }); setMarks(mk);
+    const bar = Math.floor((st.t + 0.02) / barLen) + 1;
+    pp.innerHTML = `<div class="row sp" style="margin:0"><span><b>Compasso ${bar}</b> de ${nBars} · passo ${si + 1}/${steps.length} · enganos <b>${errs}</b> · toca: <b>${[...st.need].sort((a, b) => a - b).map(m => nmOf(m)).join(' + ')}</b></span><span><button class="btn ghost sm" data-a="back">← Voltar 1</button> <button class="btn ghost sm" data-a="skip">Saltar →</button> <button class="btn ghost sm" data-a="stopprac">Terminar</button></span></div><p class="note" style="margin:4px 0 0">Toca num número de compasso para começar a partir dele.</p>`;
+  }
+  function startPractice(on) {
+    O.practice = on; $('[data-r=pp]', el).style.display = on ? '' : 'none';
+    $('[data-a=practice]', el).textContent = on ? '■ Parar de praticar' : '🎹 Praticar no piano';
+    if (on) { buildSteps(); si = 0; errs = 0; pressed = new Set(); t0prac = performance.now(); ac(); } else setMarks({});
+    render();
+  }
+  cur.onKey = m => {
+    if (!O.practice || si >= steps.length) return;
+    const st = steps[si];
+    if (st.need.has(m)) { pressed.add(m); if ([...st.need].every(x => pressed.has(x))) { si++; pressed = new Set(); if (si >= steps.length) addXP(20); } showStep(true); }
+    else { errs++; flash(m, 'f-bad'); showStep(false); }
+  };
+  function jumpToBar(b) { const k = steps.findIndex(st => st.t >= b * barLen - 0.02); if (k >= 0) { si = k; pressed = new Set(); $$('.lnote.done', el).forEach(x => x.classList.remove('done')); showStep(true); } }
+  function playBar(b) {
+    const ns = notesH.filter(n => (O.hand === 'B' || n.h === O.hand) && n.t >= b * barLen - 0.02 && n.t < (b + 1) * barLen - 0.02);
+    streamNotes(ns.map(n => ({ ...n, t: (n.t - b * barLen) / O.speed + 0.05, d: Math.min(n.d, barLen) / O.speed })), { cls: n => n.h === 'L' ? 'f-playL' : 'f-play' });
   }
   el.addEventListener('click', e => {
     const n = e.target.closest('.lnote'); if (n) { const ms = n.dataset.ms.split(',').map(Number); ms.forEach(m => playNote(m, Math.min(1.5, +n.dataset.d), 0.75, 0.02)); return; }
+    const nb = e.target.closest('.lnum'); if (nb) { const b = +nb.dataset.bar; if (O.practice) jumpToBar(b); else playBar(b); return; }
+    const a = e.target.closest('[data-a]');
+    if (a && a.dataset.a === 'restart') { startPractice(true); return; }
+    if (a && a.dataset.a === 'back') { if (si > 0) { si--; pressed = new Set(); chipsOf(steps[si]).forEach(x => x.classList.remove('done')); showStep(true); } return; }
+    if (a && a.dataset.a === 'skip') { if (si < steps.length) { si++; pressed = new Set(); showStep(true); } return; }
+    if (a && a.dataset.a === 'stopprac') { startPractice(false); return; }
     const b = e.target.closest('[data-g] button'); if (!b) return; const g = b.parentElement.dataset.g;
+    if (g === 'hf') { S.handFix = S.handFix || {}; S.handFix[song.id] = { ...handFixOf(song.id), mode: b.dataset.v }; save(); buildGroups(); if (O.practice) buildSteps(); render(); return; }
+    if (g === 'spd') { O.speed = +b.dataset.v; render(); return; }
     if (g === 'os') { O.helm = b.dataset.v === 'helm'; O.oct = b.dataset.v !== 'none'; if (b.dataset.v !== 'none') { S.settings.octStyle = b.dataset.v; save(); updateLabels(); } }
-    if (g === 'hand') O.hand = b.dataset.v; if (g === 'names') O.names = b.dataset.v; if (g === 'pl') O.perLine = +b.dataset.v; render();
+    if (g === 'hand') { O.hand = b.dataset.v; if (O.practice) { buildSteps(); si = 0; } } if (g === 'names') O.names = b.dataset.v; if (g === 'pl') O.perLine = +b.dataset.v; render();
   });
   $('[data-a=play]', el).onclick = () => {
     clearTimers(); ac();
-    streamNotes(song.notes.filter(n => O.hand === 'B' || n.h === O.hand).map(n => ({ ...n, t: n.t + 0.1 })), { keep: true, cls: n => n.h === 'L' ? 'f-playL' : 'f-play' });
-    for (let b = 0; b < nBars; b++) later(() => { $$('.lbar', el).forEach(x => x.style.borderColor = +x.dataset.bar === b ? 'var(--accent)' : ''); const cur2 = $(`.lbar[data-bar="${b}"]`, el); if (cur2 && b % O.perLine === 0) cur2.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, (0.1 + b * barLen) * 1000);
+    streamNotes(notesH.filter(n => O.hand === 'B' || n.h === O.hand).map(n => ({ ...n, t: n.t / O.speed + 0.1, d: n.d / O.speed })), { keep: true, cls: n => n.h === 'L' ? 'f-playL' : 'f-play' });
+    for (let b = 0; b < nBars; b++) later(() => { $$('.lbar', el).forEach(x => x.style.borderColor = +x.dataset.bar === b ? 'var(--accent)' : ''); const cur2 = $(`.lbar[data-bar="${b}"]`, el); if (cur2 && b % O.perLine === 0) cur2.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, (0.1 + b * barLen / O.speed) * 1000);
   };
   $('[data-a=stop]', el).onclick = () => { clearTimers(); $$('.lbar', el).forEach(x => x.style.borderColor = ''); };
   $('[data-a=print]', el).onclick = () => { try { window.print(); } catch (e) { setFb($('[data-r=fb]', el), 'Este browser não deixa imprimir daqui. Usa “Copiar como texto”.', 'bad'); } };
   $('[data-a=player]', el).onclick = () => go('musicas', song.id);
+  $('[data-a=practice]', el).onclick = () => startPractice(!O.practice);
+  $('[data-a=split]', el).onchange = e => { S.handFix = S.handFix || {}; S.handFix[song.id] = { mode: 'split', split: +e.target.value }; save(); buildGroups(); if (O.practice) buildSteps(); render(); };
   $('[data-a=copy]', el).onclick = async () => {
     const lines = [song.title, ''];
     ['R', 'L'].forEach(h => {
