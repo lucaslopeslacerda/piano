@@ -122,6 +122,20 @@ input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px}
 .lvl i.on{background:var(--accent)}
 .stars{color:var(--gold);letter-spacing:1px}
 .stars .off{color:var(--line)}
+.score{font-size:12px;color:var(--muted)}
+.badges{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:13px;min-height:0}
+.badges:empty{display:none}
+.myrate{color:#e0a100;letter-spacing:1px}.myrate .off{color:var(--line)}
+.tagdel{background:#fde8e6;color:#b3261e;border-radius:6px;padding:1px 7px;font-size:12px;font-weight:700}
+.ratew{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rstars{display:inline-flex}
+.rstars button{border:0;background:none;font-size:24px;line-height:1;padding:4px 2px;color:var(--line);cursor:pointer;min-width:30px;min-height:34px}
+.rstars button.on{color:#e0a100}
+.tagbtn{border:1.5px dashed #d9a39e;background:#fff;color:#b3261e;border-radius:8px;padding:5px 10px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.tagbtn.on{background:#b3261e;color:#fff;border-style:solid;border-color:#b3261e}
+.recitem .ratew .rstars button{font-size:20px;min-width:26px}
+.libbar{margin-bottom:10px}
+@media print{.ratew,.libbar{display:none!important}}
 .song.imp{border-style:dashed;justify-content:center;align-items:center;text-align:center;color:var(--muted)}
 .player-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
 .ctrls{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-top:10px}
@@ -437,7 +451,7 @@ function majorFingering(ti) {
    PROGRESSO (guardado no browser)
    ========================================================= */
 const DEF = {
-  lessons: {}, songs: {}, lib: { order: [], hidden: [] }, xp: 0, days: {}, best: {}, ach: {}, imported: [], recs: [],
+  lessons: {}, songs: {}, lib: { order: [], hidden: [], rate: {}, del: {} }, xp: 0, days: {}, best: {}, ach: {}, imported: [], recs: [],
   stats: { ear: 0, read: 0, notes: 0, workouts: 0, midi: 0, chordId: 0 },
   settings: { octStyle: 'sci', labels: 'pt', range: '3', inst: 'piano', vol: 0.75, reverb: 0.18, midiSound: false, midiOut: true, goal: 10, split: false, splitPt: 60, leftInst: 'cordas', fallNames: true, micThresh: 0.012, kbOct: 4 }
 };
@@ -1728,8 +1742,48 @@ async function ghApi(method, path, body) {
 }
 async function saveLibRemote() {
   if (!ghToken()) return false;
-  const res = await ghApi('PUT', GH.dir + '/ordem.json', { message: 'Ordem das músicas (app)', content: b64utf8(JSON.stringify(S.lib, null, 1)), sha: GH.orderSha || undefined, branch: 'main' });
+  const put = () => ghApi('PUT', GH.dir + '/ordem.json', { message: 'Ordem e avaliações das músicas (app)', content: b64utf8(JSON.stringify(libN(), null, 1)), sha: GH.orderSha || undefined, branch: 'main' });
+  let res;
+  try { res = await put(); }
+  catch (er) { // sha desatualizado (outro aparelho gravou entretanto): buscar o atual e tentar de novo
+    try { const cur = await ghApi('GET', GH.dir + '/ordem.json'); GH.orderSha = cur.sha; } catch (e) { GH.orderSha = null; }
+    res = await put();
+  }
   GH.orderSha = res.content.sha; GH.wroteAt = Date.now(); return true;
+}
+/* ---------- Avaliação (0–5 ★) e etiqueta #apagar ---------- */
+function libN() { S.lib = S.lib || {}; S.lib.order = S.lib.order || []; S.lib.hidden = S.lib.hidden || []; if (!S.lib.rate || Array.isArray(S.lib.rate)) S.lib.rate = {}; if (!S.lib.del || Array.isArray(S.lib.del)) S.lib.del = {}; return S.lib; }
+const myRate = id => +(libN().rate[id] || 0), isDel = id => !!libN().del[id];
+function rateBadge(id) { const r = myRate(id), d = isDel(id); return (r ? `<span class="myrate" title="A minha avaliação: ${r} de 5">${'★'.repeat(r)}<span class="off">${'★'.repeat(5 - r)}</span></span>` : '') + (d ? '<span class="tagdel">#apagar</span>' : ''); }
+function rateWidget(id) { const r = myRate(id), d = isDel(id); return `<span class="ratew" data-rate-id="${esc(id)}"><span class="rstars" role="group" aria-label="A minha avaliação">${[1, 2, 3, 4, 5].map(i => `<button type="button" data-rs="${i}" class="${i <= r ? 'on' : ''}" title="${i} estrela${i > 1 ? 's' : ''}">★</button>`).join('')}</span><button type="button" data-rdel class="tagbtn ${d ? 'on' : ''}" title="Marcar para apagar mais tarde">#apagar</button></span>`; }
+let libSaveT = null;
+function libSaveSoon() { save(); clearTimeout(libSaveT); libSaveT = setTimeout(() => { saveLibRemote().catch(er => toast('Avaliação guardada só neste aparelho (GitHub: ' + er.message + ').')); }, 1500); }
+document.addEventListener('click', e => {
+  const b = e.target.closest('.ratew button'); if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const id = b.closest('.ratew').dataset.rateId, L = libN();
+  if (b.dataset.rs) { const v = +b.dataset.rs; L.rate[id] = myRate(id) === v ? 0 : v; }
+  else { L.del[id] = !isDel(id); if (!L.del[id]) L.del[id] = false; }
+  $$(`.ratew[data-rate-id="${CSS.escape(id)}"]`).forEach(w => w.outerHTML = rateWidget(id));
+  $$(`[data-badge="${CSS.escape(id)}"]`).forEach(w => w.innerHTML = rateBadge(id));
+  libSaveSoon(); document.dispatchEvent(new CustomEvent('librate', { detail: id }));
+}, true);
+// filtro/ordenação das listas (Músicas e Notas por letras)
+function libView(list) {
+  const f = S.settings.libFilter || 'all', o = S.settings.libSort || 'mine';
+  let l = list.filter(x => f === 'all' ? true : f === 'del' ? isDel(x.id) : f === 'keep' ? !isDel(x.id) : f === 'unrated' ? !myRate(x.id) : myRate(x.id) >= +f);
+  if (o === 'rate') l = l.map((x, i) => [x, i]).sort((a, b) => myRate(b[0].id) - myRate(a[0].id) || a[1] - b[1]).map(([x]) => x);
+  return l;
+}
+function libBar() {
+  const f = S.settings.libFilter || 'all', o = S.settings.libSort || 'mine';
+  return `<div class="ctrls libbar"><div class="grp">Ordenar <div class="seg" data-g="libSort">${[['mine', 'A minha ordem'], ['rate', '★ Avaliação']].map(([v, t]) => `<button data-v="${v}" class="${o === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>
+  <div class="grp">Mostrar <select data-a="libFilter">${[['all', 'Todas'], ['keep', 'Sem #apagar'], ['del', 'Só #apagar'], ['unrated', 'Sem avaliação'], ['3', '★★★ ou mais'], ['4', '★★★★ ou mais'], ['5', '★★★★★']].map(([v, t]) => `<option value="${v}" ${f === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>`;
+}
+function bindLibBar(el, redraw) {
+  const bar = $('.libbar', el); if (!bar) return;
+  bar.addEventListener('click', e => { const b = e.target.closest('[data-g=libSort] button'); if (!b) return; S.settings.libSort = b.dataset.v; save(); $$('[data-g=libSort] button', bar).forEach(x => x.classList.toggle('on', x === b)); redraw(); });
+  $('[data-a=libFilter]', bar).onchange = e => { S.settings.libFilter = e.target.value; save(); redraw(); };
 }
 function invalidateCloud() { cloudList = null; try { sessionStorage.removeItem('ghList'); } catch (e) { } }
 function applyLib(list) {
@@ -1748,7 +1802,7 @@ async function loadCloudList(force) {
   if (!r.ok) throw new Error(r.status === 403 ? 'limite de pedidos do GitHub atingido; tenta daqui a uns minutos' : 'erro ' + r.status);
   const j = await r.json();
   const ord = j.find(f => f.name === 'ordem.json'); GH.orderSha = ord ? ord.sha : null;
-  if (ord && !(GH.wroteAt && Date.now() - GH.wroteAt < 300000)) { try { const r2 = await fetch(`https://api.github.com/repos/${GH.owner}/${GH.repo}/contents/${GH.dir}/ordem.json?ref=main`, { headers: { Accept: 'application/vnd.github.raw' } }); if (r2.ok) { const o = await r2.json(); if (o && Array.isArray(o.order)) { S.lib = { order: o.order, hidden: o.hidden || [] }; save(); } } } catch (e) { } }
+  if (ord && !(GH.wroteAt && Date.now() - GH.wroteAt < 300000)) { try { const r2 = await fetch(`https://api.github.com/repos/${GH.owner}/${GH.repo}/contents/${GH.dir}/ordem.json?ref=main`, { headers: { Accept: 'application/vnd.github.raw' } }); if (r2.ok) { const o = await r2.json(); if (o && Array.isArray(o.order)) { const loc = libN(); const tok = !!ghToken(); S.lib = { order: o.order, hidden: o.hidden || [], rate: tok ? (o.rate || {}) : { ...(o.rate || {}), ...loc.rate }, del: tok ? (o.del || {}) : { ...(o.del || {}), ...loc.del } }; save(); } } } catch (e) { } }
   cloudList = j.filter(f => f.type === 'file' && /\.midi?$/i.test(f.name)).map(f => ({ id: 'gh_' + strHash(f.name), name: f.name.replace(/\.midi?$/i, '').replace(/[_]+/g, ' '), fname: f.name, path: f.path, sha: f.sha, url: f.download_url }))
     .sort((a, b) => a.name.localeCompare(b.name, 'pt'));
   try { sessionStorage.setItem('ghList', JSON.stringify({ t: Date.now(), l: cloudList })); } catch (e) { }
@@ -1854,22 +1908,25 @@ function download(data, name, type) { const a = document.createElement('a'); a.h
    BIBLIOTECA DE MÚSICAS + LEITOR (estilo Synthesia / Flowkey)
    ========================================================= */
 function starsHtml(n) { return '<span class="stars">' + [1, 2, 3].map(i => i <= n ? '★' : '<span class="off">★</span>').join('') + '</span>'; }
+function scoreHtml(n) { return n ? `<span class="score" title="Melhor resultado a praticar">🏆 ${n}/3</span>` : ''; }
+const badgeSlot = id => `<span class="badges" data-badge="${esc(id)}">${rateBadge(id)}</span>`;
 function viewMusicas(el, arg) {
   if (arg === 'importar' && pendingImport) return importDialog(el, pendingImport);
   if (arg) {
     const s = findSong(arg); if (s) return songPlayer(el, s);
     if (arg.startsWith('gh_')) { el.innerHTML = '<p class="note">A carregar a música…</p>'; loadCloudSong(arg).then(() => go('musicas', arg)).catch(er => { el.innerHTML = `<p class="fb bad">Não consegui abrir a música: ${esc(er.message)}</p>`; }); return; }
   }
-  const card = s => { const r = S.songs[s.id]; return `<button class="song" data-id="${s.id}"><b>${esc(s.title)}</b><span class="by">${esc(s.by)}${s.imported ? '' : ' · ' + (s.notes.some(n => n.h === 'L') ? 'duas mãos' : 'mão direita')}</span><div class="meta"><span class="lvl">${s.lvl ? [1, 2, 3].map(i => `<i class="${i <= s.lvl ? 'on' : ''}"></i>`).join('') : '📂 ' + Math.round(s.dur) + ' s'}</span>${starsHtml(r ? r.stars : 0)}</div></button>`; };
+  const card = s => { const r = S.songs[s.id]; return `<button class="song" data-id="${s.id}"><b>${esc(s.title)}</b><span class="by">${esc(s.by)}${s.imported ? '' : ' · ' + (s.notes.some(n => n.h === 'L') ? 'duas mãos' : 'mão direita')}</span><div class="meta"><span class="lvl">${s.lvl ? [1, 2, 3].map(i => `<i class="${i <= s.lvl ? 'on' : ''}"></i>`).join('') : '📂 ' + Math.round(s.dur) + ' s'}</span>${scoreHtml(r ? r.stars : 0)}</div>${badgeSlot(s.id)}</button>`; };
   if (arg === 'gerir') return manageSongs(el);
   const imp = applyLib(importedSongs());
   el.innerHTML = `<div class="row sp" style="margin:0"><div class="kicker">Músicas</div><button class="btn ghost sm" data-a="manage">⚙️ Gerir músicas (ordem, ocultar, remover)</button></div><h2>Toca músicas com as notas a cair</h2>
   <p class="lead">Escolhe uma música. No leitor podes <b>ouvir</b>, praticar em modo <b>Esperar</b> (a música só avança quando tocas as teclas certas) ou <b>Ritmo</b> (pontuação a tempo), escolher a mão, mudar a velocidade e repetir um trecho em ciclo.</p>
-  <div class="songs">${applyLib(SONGS).map(card).join('')}
+  ${libBar()}
+  <div class="songs"><span data-r="app" style="display:contents">${libView(applyLib(SONGS)).map(card).join('')}</span>
     <label class="song imp"><input type="file" accept=".mid,.midi,audio/midi,audio/x-midi" multiple hidden><b>📂 Adicionar música (ficheiro .mid)</b><span class="by">Podes escolher vários de uma vez</span></label></div>
   <div class="row sp" style="margin-top:24px"><h3 style="margin:0">📁 Biblioteca partilhada <span class="note">(pasta “musicas” no GitHub — aparece em todos os aparelhos)</span></h3><button class="btn ghost sm" data-a="ghr">↻ Atualizar</button></div>
   <div class="songs" data-r="gh" style="margin-top:10px"><p class="note">A carregar…</p></div>
-  ${imp.length ? `<h3 style="margin-top:24px">Só neste aparelho (${imp.length})</h3><div class="songs">${imp.map(card).join('')}</div>
+  ${imp.length ? `<h3 style="margin-top:24px">Só neste aparelho (${imp.length})</h3><div class="songs" data-r="imp">${libView(imp).map(card).join('')}</div>
   <details class="card" style="margin-top:12px"><summary style="cursor:pointer;font-weight:600">Gerir as tuas músicas (mudar nome, apagar)</summary><div class="reclist" data-r="mg">${S.imported.map((x, i) => `<div class="recitem"><input value="${esc(x.title)}" data-ren="${i}" style="flex:1;min-width:160px;font:inherit;padding:6px 8px;border:1.5px solid var(--line);border-radius:8px"><button class="btn ghost sm" data-del="${i}">🗑 Apagar</button></div>`).join('')}</div></details>` : ''}
   <div class="card" style="margin-top:18px"><h3>Como adicionar músicas</h3>
     <ol style="line-height:1.65;margin:0;padding-left:20px">
@@ -1885,11 +1942,13 @@ function viewMusicas(el, arg) {
   const ghBox = $('[data-r=gh]', el);
   const showGh = force => loadCloudList(force).then(list => {
     if (!document.body.contains(ghBox)) return;
-    list = applyLib(list);
-    ghBox.innerHTML = list.length ? list.map(f => { const r = S.songs[f.id]; return `<button class="song" data-id="${f.id}"><b>${esc(f.name)}</b><span class="by">Biblioteca (GitHub)</span><div class="meta"><span>☁️</span>${starsHtml(r ? r.stars : 0)}</div></button>`; }).join('')
-      : '<p class="note">Ainda não há músicas na pasta. Vê “Como adicionar músicas” em baixo.</p>';
+    const all = applyLib(list); list = libView(all);
+    ghBox.innerHTML = list.length ? list.map(f => { const r = S.songs[f.id]; return `<button class="song" data-id="${f.id}"><b>${esc(f.name)}</b><span class="by">Biblioteca (GitHub)</span><div class="meta"><span>☁️</span>${scoreHtml(r ? r.stars : 0)}</div>${badgeSlot(f.id)}</button>`; }).join('')
+      : all.length ? '<p class="note">Nenhuma música corresponde ao filtro escolhido.</p>' : '<p class="note">Ainda não há músicas na pasta. Vê “Como adicionar músicas” em baixo.</p>';
   }).catch(er => { ghBox.innerHTML = `<p class="note">Não consegui ler a biblioteca: ${esc(er.message)}.</p>`; });
-  showGh(false); $('[data-a=ghr]', el).onclick = () => { ghBox.innerHTML = '<p class="note">A carregar…</p>'; showGh(true); };
+  showGh(false);
+  bindLibBar(el, () => { $('[data-r=app]', el).innerHTML = libView(applyLib(SONGS)).map(card).join(''); const ib = $('[data-r=imp]', el); if (ib) ib.innerHTML = libView(imp).map(card).join(''); showGh(false); });
+  $('[data-a=ghr]', el).onclick = () => { ghBox.innerHTML = '<p class="note">A carregar…</p>'; showGh(true); };
   $('[data-a=manage]', el).onclick = () => go('musicas', 'gerir');
   const mg = $('[data-r=mg]', el);
   if (mg) {
@@ -1912,7 +1971,8 @@ function viewMusicas(el, arg) {
 let pendingImport = null;
 function manageSongs(el) {
   el.innerHTML = `<div class="kicker"><a href="#musicas" style="color:inherit">← Músicas</a></div><h2>Gerir músicas</h2>
-  <p class="lead">Muda a ordem com ↑ ↓, esconde as que não queres ver (👁) ou remove-as (🗑). As músicas da app só podem ser escondidas.</p>
+  <p class="lead">Muda a ordem com ↑ ↓, avalia de 0 a 5 ★ (toca outra vez na mesma estrela para tirar), marca com <b>#apagar</b> as que queres tirar mais tarde, esconde (👁) ou remove (🗑). As músicas da app só podem ser escondidas.</p>
+  ${libBar()}<div data-r="bulk"></div>
   <div class="card conn" data-r="tok"></div>
   <div data-r="lists"><p class="note">A carregar…</p></div><div class="fb" data-r="fb"></div>`;
   const fb = $('[data-r=fb]', el);
@@ -1956,22 +2016,34 @@ function manageSongs(el) {
   function sec(title, items, kind) {
     const ord = S.lib.order, hid = new Set(S.lib.hidden);
     const idx = id => { const i = ord.indexOf(id); return i < 0 ? 1e6 : i; };
-    const sorted = items.map((x, i) => [x, i]).sort((a, b) => idx(a[0].id) - idx(b[0].id) || a[1] - b[1]).map(([x]) => x);
+    const sorted = libView(items.map((x, i) => [x, i]).sort((a, b) => idx(a[0].id) - idx(b[0].id) || a[1] - b[1]).map(([x]) => x));
     if (!sorted.length) return '';
     return `<div class="card"><h3>${title}</h3><div class="reclist">${sorted.map((x, i) => `<div class="recitem" style="${hid.has(x.id) ? 'opacity:.45' : ''}">
       <button class="btn ghost sm" data-mv="-1" data-id="${x.id}" data-k="${kind}" ${i === 0 ? 'disabled' : ''}>↑</button><button class="btn ghost sm" data-mv="1" data-id="${x.id}" data-k="${kind}" ${i === sorted.length - 1 ? 'disabled' : ''}>↓</button>
-      <span class="nm">${esc(x.title || x.name)}${hid.has(x.id) ? '<small>escondida</small>' : ''}</span>
+      <span class="nm">${esc(x.title || x.name)}${hid.has(x.id) ? '<small>escondida</small>' : ''}</span>${rateWidget(x.id)}
       <button class="btn ghost sm" data-hide="${x.id}">${hid.has(x.id) ? '👁 Mostrar' : '👁 Esconder'}</button>
       ${kind === 'app' ? '' : `<button class="btn ghost sm" data-del="${x.id}" data-k="${kind}" ${kind === 'gh' && !ghToken() ? 'disabled title="Liga ao GitHub para remover"' : ''}>🗑 Remover</button>`}</div>`).join('')}</div></div>`;
   }
   async function render(force) {
     try { gh = await loadCloudList(force); } catch (e) { gh = []; }
     const L = $('[data-r=lists]', el); if (!L) return;
+    const dels = gh.filter(f => isDel(f.id)).concat(importedSongs().filter(x => isDel(x.id)));
+    const bk = $('[data-r=bulk]', el); if (bk) bk.innerHTML = dels.length ? `<div class="card" style="border-color:var(--bad)"><b>${dels.length} música${dels.length > 1 ? 's' : ''} com #apagar</b> <span class="note">(${dels.map(x => esc(x.name || x.title)).join(', ')})</span><div class="row" style="margin-top:8px"><button class="btn ghost sm" data-a="bulkdel" ${gh.some(f => isDel(f.id)) && !ghToken() ? 'disabled title="Liga ao GitHub para remover"' : ''}>🗑 Remover todas as #apagar</button></div></div>` : '';
     L.innerHTML = sec('📁 Biblioteca partilhada (GitHub)', gh.map(f => ({ id: f.id, name: f.name })), 'gh') + sec('Só neste aparelho', importedSongs().map(x => ({ id: x.id, title: x.title })), 'loc') + sec('Músicas da app', SONGS.map(x => ({ id: x.id, title: x.title })), 'app');
   }
   async function persist() { save(); try { if (await saveLibRemote()) setFb(fb, 'Guardado no GitHub.', 'ok'); else setFb(fb, 'Guardado neste aparelho.', 'ok'); } catch (er) { setFb(fb, 'Guardado neste aparelho, mas não no GitHub: ' + esc(er.message), 'bad'); } }
   el.addEventListener('click', async e => {
-    const mv = e.target.closest('[data-mv]'), hd = e.target.closest('[data-hide]'), dl = e.target.closest('[data-del]');
+    const mv = e.target.closest('[data-mv]'), hd = e.target.closest('[data-hide]'), dl = e.target.closest('[data-del]'), bd = e.target.closest('[data-a=bulkdel]');
+    if (bd) {
+      if (!bd.dataset.sure) { bd.dataset.sure = 1; bd.textContent = 'Confirmar: remover de vez?'; bd.style.color = 'var(--bad)'; return; }
+      bd.disabled = true; bd.textContent = 'A remover…'; let n = 0;
+      for (const id of importedSongs().filter(x => isDel(x.id)).map(x => x.id)) { S.imported = S.imported.filter(x => x.id !== id); delete S.songs[id]; delete S.lib.del[id]; delete S.lib.rate[id]; n++; }
+      for (const f of gh.filter(f => isDel(f.id))) {
+        try { await ghApi('DELETE', f.path, { message: 'Remover ' + f.fname + ' (#apagar, app)', sha: f.sha, branch: 'main' }); delete S.songs[f.id]; delete S.lib.del[f.id]; delete S.lib.rate[f.id]; n++; }
+        catch (er) { setFb(fb, `Não consegui remover “${esc(f.name)}”: ${esc(er.message)}`, 'bad'); }
+      }
+      save(); invalidateCloud(); await render(true); persist(); toast(`${n} música${n !== 1 ? 's' : ''} removida${n !== 1 ? 's' : ''}.`); return;
+    }
     if (mv) {
       const kind = mv.dataset.k; const ids = [...$$(`[data-mv="1"][data-k="${kind}"], [data-mv="-1"][data-k="${kind}"]`, el)].map(b => b.dataset.id).filter((v, i, a) => a.indexOf(v) === i);
       const i = ids.indexOf(mv.dataset.id), j = i + (+mv.dataset.mv); if (j < 0 || j >= ids.length) return;
@@ -1988,6 +2060,9 @@ function manageSongs(el) {
       catch (er) { setFb(fb, 'Não consegui remover: ' + esc(er.message), 'bad'); dl.textContent = '🗑 Remover'; }
     }
   });
+  bindLibBar(el, () => render(false));
+  const onRate = () => { if (!document.body.contains(el)) return document.removeEventListener('librate', onRate); render(false); };
+  document.addEventListener('librate', onRate);
   tokCard(); render(false);
 }
 function importDialog(el, r) {
@@ -2022,7 +2097,7 @@ function songPlayer(el, song) {
   const P = { t: -2, playing: false, speed: 1, mode: 'wait', hands: 'B', A: null, B: null, hits: 0, errs: 0, misses: 0, done: false, metro: false, lastBeat: null, perfect: 0 };
   const userNote = n => P.mode !== 'listen' && (P.hands === 'B' || n.h === P.hands);
   let nextIdx = 0, pendIdx = 0;
-  el.innerHTML = `<div class="player-top"><div><div class="kicker"><a href="#musicas" style="color:inherit">← Músicas</a></div><h2 style="margin-bottom:2px">${esc(song.title)}</h2><div class="note" style="margin:0">${esc(song.by)}</div></div>
+  el.innerHTML = `<div class="player-top"><div><div class="kicker"><a href="#musicas" style="color:inherit">← Músicas</a></div><h2 style="margin-bottom:2px">${esc(song.title)}</h2><div class="note" style="margin:0">${esc(song.by)}</div><div style="margin-top:6px">${rateWidget(song.id)}</div></div>
     <div class="row" style="margin:0"><button class="btn acc" data-a="play" style="min-width:110px">▶ Tocar</button><button class="btn ghost" data-a="restart" title="Voltar ao início">⏮</button></div></div>
   <div class="ctrls">
     <div class="grp">Modo <div class="seg" data-g="mode"><button data-v="listen">Ouvir</button><button data-v="wait">Esperar</button><button data-v="rhythm">Ritmo</button></div></div>
@@ -2523,13 +2598,14 @@ function keyUsesFlats(notes) {
 function allSongsMeta() {
   return [...applyLib(SONGS).map(s => ({ id: s.id, title: s.title, grp: 'App' })),
   ...applyLib(importedSongs()).map(s => ({ id: s.id, title: s.title, grp: 'Neste aparelho' })),
-  ...applyLib(cloudList || []).map(f => ({ id: f.id, title: f.name, grp: 'Biblioteca partilhada' }))];
+  ...applyLib(cloudList || []).map(f => ({ id: f.id, title: f.name, grp: 'Biblioteca partilhada' }))].filter(Boolean);
 }
 function viewLetras(el, arg) {
   if (!arg) {
     el.innerHTML = `<div class="kicker">Notas por letras</div><h2>Que teclas carregar</h2>
-    <p class="lead">Escolhe uma música e eu escrevo as teclas a carregar, compasso a compasso — como fazias no papel. Não precisas de saber ler partitura nem acordes.</p><div class="songs" data-r="l"><p class="note">A carregar…</p></div>`;
-    const draw = () => { $('[data-r=l]', el).innerHTML = allSongsMeta().map(s => `<button class="song" data-id="${s.id}" style="min-height:80px"><b>${esc(s.title)}</b><span class="by">${s.grp}</span></button>`).join(''); };
+    <p class="lead">Escolhe uma música e eu escrevo as teclas a carregar, compasso a compasso — como fazias no papel. Não precisas de saber ler partitura nem acordes.</p>${libBar()}<div class="songs" data-r="l"><p class="note">A carregar…</p></div>`;
+    const draw = () => { const l = libView(allSongsMeta()); $('[data-r=l]', el).innerHTML = l.length ? l.map(s => `<button class="song" data-id="${s.id}" style="min-height:80px"><b>${esc(s.title)}</b><span class="by">${s.grp}</span>${badgeSlot(s.id)}</button>`).join('') : '<p class="note">Nenhuma música corresponde ao filtro escolhido.</p>'; };
+    bindLibBar(el, draw);
     draw(); loadCloudList().then(() => { if (document.body.contains(el)) draw(); }).catch(() => { });
     el.addEventListener('click', e => { const b = e.target.closest('button.song'); if (b) go('letras', b.dataset.id); });
     return;
@@ -2561,7 +2637,7 @@ function viewLetras(el, arg) {
   const dense = groups.length / nBars > 9; if (dense) O.perLine = 2;
   if (window.innerWidth < 600) O.perLine = 1;
   el.innerHTML = `<div class="kicker no-print"><a href="#letras" style="color:inherit">← Notas por letras</a></div>
-  <h2>${esc(song.title)}</h2>
+  <h2 style="margin-bottom:4px">${esc(song.title)}</h2><div class="no-print" style="margin-bottom:10px">${rateWidget(song.id)}</div>
   <div class="ctrls no-print">
     <div class="grp">Mão <div class="seg" data-g="hand"><button data-v="R">Direita</button><button data-v="L">Esquerda</button><button data-v="B">Ambas</button></div></div>
     <div class="grp">Nomes <div class="seg" data-g="names"><button data-v="pt">Dó Ré Mi</button><button data-v="en">C D E</button></div></div>
@@ -2574,7 +2650,7 @@ function viewLetras(el, arg) {
     <div class="grp">Velocidade <div class="seg" data-g="spd"><button data-v="0.5">0,5×</button><button data-v="0.75">0,75×</button><button data-v="1">1×</button></div></div>
   </div>
   <div class="row no-print"><button class="btn acc" data-a="practice">🎹 Praticar no piano</button><button class="btn" data-a="play">▶ Ouvir</button><button class="btn ghost" data-a="stop">■ Parar</button><button class="btn ghost" data-a="print">🖨 Imprimir</button><button class="btn ghost" data-a="copy">📋 Copiar como texto</button><button class="btn ghost" data-a="player">🎵 Abrir no leitor</button></div>
-  <div class="card no-print" style="margin-top:12px"><p class="note" style="margin:0"><b>Como ler:</b> cada caixa é um compasso (${song.bpb || 4} tempos). <span style="color:var(--blue);font-weight:700">Azul</span> = mão direita, <span style="color:var(--accent);font-weight:700">laranja</span> = mão esquerda. Lê da esquerda para a direita; as caixas mais largas são notas mais longas. Notas empilhadas tocam-se <b>juntas</b> (acorde). <b>×4</b> = repete esse grupo 4 vezes; <b>↺</b> = o compasso é igual ao anterior. ${useHelm() ? 'As oitavas estão escritas como nos autocolantes do teu piano: <b>c¹</b> é o Dó central, <b>c</b> a oitava abaixo, <b>C</b> a seguinte; <b>c²</b> é a oitava acima.' : 'O número pequeno é a oitava: <b>4</b> é a do Dó central, 3 é abaixo, 5 é acima.'} Toca numa nota para a ouvir e no <b>número do compasso</b> para ouvir só esse compasso. Em <b>Praticar no piano</b>, a caixa verde é a próxima a tocar e só avança quando carregas nas teclas certas.</p></div>
+  <div class="card no-print" style="margin-top:12px"><p class="note" style="margin:0"><b>Como ler:</b> cada caixa é um compasso (${song.bpb || 4} tempos). <span style="color:var(--blue);font-weight:700">Azul</span> = mão direita, <span style="color:var(--accent);font-weight:700">laranja</span> = mão esquerda. Lê da esquerda para a direita; as caixas mais largas são notas mais longas. Notas empilhadas tocam-se <b>juntas</b> (acorde). <b>#</b> (sustenido) = a tecla logo à <b>direita</b> (mais aguda); <b>♭</b> (bemol) = a tecla logo à <b>esquerda</b> (mais grave). Ex.: Dó# é a preta à direita do Dó; Si♭ é a preta à esquerda do Si. <b>×4</b> = repete esse grupo 4 vezes; <b>↺</b> = o compasso é igual ao anterior. ${useHelm() ? 'As oitavas estão escritas como nos autocolantes do teu piano: <b>c¹</b> é o Dó central, <b>c</b> a oitava abaixo, <b>C</b> a seguinte; <b>c²</b> é a oitava acima.' : 'O número pequeno é a oitava: <b>4</b> é a do Dó central, 3 é abaixo, 5 é acima.'} Toca numa nota para a ouvir e no <b>número do compasso</b> para ouvir só esse compasso. Em <b>Praticar no piano</b>, a caixa verde é a próxima a tocar e só avança quando carregas nas teclas certas.</p></div>
   <div class="card task no-print" data-r="pp" style="display:none;position:sticky;top:-26px;z-index:3;margin-top:12px"></div>
   <div data-r="bars"></div><div class="fb" data-r="fb"></div>`;
   function seg(g, v) { $$(`[data-g=${g}] button`, el).forEach(b => b.classList.toggle('on', b.dataset.v === String(v))); }
