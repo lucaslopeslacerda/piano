@@ -220,6 +220,12 @@ body.midi-on #pianoHint{display:inline}
   .btn{padding:10px 16px}
   .seg button{padding:9px 12px}
 }
+@media print{
+  nav,.dock,.toasts,.no-print{display:none!important}
+  html,body{height:auto;overflow:visible;background:#fff}
+  .app{display:block}main{overflow:visible;padding:0}
+  .lnote{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
 @media (max-width:820px){
   .app{grid-template-columns:1fr;grid-template-rows:auto 1fr}
   nav{flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:6px}
@@ -1933,7 +1939,7 @@ function songPlayer(el, song) {
   </div>
   <div class="ctrls"><div class="grp">Ver <div class="seg" data-g="view"><button data-v="fall">Notas a cair</button><button data-v="sheet">Partitura</button><button data-v="both">Ambas</button></div></div>
     <label class="tg"><input type="checkbox" data-a="snames" ${S.settings.sheetNames ? 'checked' : ''}> Nomes na partitura</label>
-    <a href="#partitura" class="note" style="margin:0">❓ Como ler a partitura</a></div>
+    <a href="#partitura" class="note" style="margin:0">❓ Como ler a partitura</a> <a href="#letras-${song.id}" class="note" style="margin:0">📝 Ver as teclas por letras</a></div>
   <div class="prog" data-a="seek"><i></i><div class="loop" style="display:none"></div></div>
   <div class="scorebar"><span>Certas <b data-r="hits">0</b></span><span>Erradas <b data-r="errs">0</b></span><span>Falhadas <b data-r="miss">0</b></span><span data-r="status" class="note" style="margin:0"></span></div>
   <p class="note"><b>Ouvir</b> = a app toca a música inteira (pelo teu piano, se estiver ligado por cabo; senão pelo altifalante). <b>Esperar</b> = a música só avança quando tocas as teclas certas. <b>Ritmo</b> = a música não para e és pontuado pelo tempo. Sem som no iPad? Sobe o volume e confirma que o piano está ligado. Atalhos: <kbd>Espaço</kbd> tocar/pausa. Azul = mão direita, laranja = mão esquerda. No modo Esperar a música só avança quando tocas as teclas marcadas. Usa um teclado MIDI ou o microfone (em Definições) para tocares num piano real.</p>`;
@@ -2409,6 +2415,120 @@ function viewPartitura(el, arg) {
 }
 
 /* =========================================================
+   NOTAS POR LETRAS — “cábula” de teclas compasso a compasso
+   ========================================================= */
+// tom provável: escolhe a escala maior que contém mais notas; tons com bemóis escrevem as pretas com ♭
+function keyUsesFlats(notes) {
+  const c = new Array(12).fill(0); notes.forEach(n => c[pcOf(n.m)] += n.d || 1);
+  let best = 0, bs = -1; for (let k = 0; k < 12; k++) { const sc = [0, 2, 4, 5, 7, 9, 11].reduce((a, i) => a + c[(k + i) % 12], 0); if (sc > bs) { bs = sc; best = k; } }
+  return [5, 10, 3, 8, 1, 6].includes(best);
+}
+function allSongsMeta() {
+  return [...applyLib(SONGS).map(s => ({ id: s.id, title: s.title, grp: 'App' })),
+  ...applyLib(importedSongs()).map(s => ({ id: s.id, title: s.title, grp: 'Neste aparelho' })),
+  ...applyLib(cloudList || []).map(f => ({ id: f.id, title: f.name, grp: 'Biblioteca partilhada' }))];
+}
+function viewLetras(el, arg) {
+  if (!arg) {
+    el.innerHTML = `<div class="kicker">Notas por letras</div><h2>Que teclas carregar</h2>
+    <p class="lead">Escolhe uma música e eu escrevo as teclas a carregar, compasso a compasso — como fazias no papel. Não precisas de saber ler partitura nem acordes.</p><div class="songs" data-r="l"><p class="note">A carregar…</p></div>`;
+    const draw = () => { $('[data-r=l]', el).innerHTML = allSongsMeta().map(s => `<button class="song" data-id="${s.id}" style="min-height:80px"><b>${esc(s.title)}</b><span class="by">${s.grp}</span></button>`).join(''); };
+    draw(); loadCloudList().then(() => { if (document.body.contains(el)) draw(); }).catch(() => { });
+    el.addEventListener('click', e => { const b = e.target.closest('button.song'); if (b) go('letras', b.dataset.id); });
+    return;
+  }
+  let song = findSong(arg);
+  if (!song) {
+    if (arg.startsWith('gh_')) { el.innerHTML = '<p class="note">A carregar a música…</p>'; loadCloudSong(arg).then(() => go('letras', arg)).catch(er => { el.innerHTML = `<p class="fb bad">Não consegui abrir: ${esc(er.message)}</p>`; }); return; }
+    el.innerHTML = '<p class="fb bad">Música não encontrada.</p>'; return;
+  }
+  const flats = keyUsesFlats(song.notes);
+  const O = { hand: 'B', oct: true, names: S.settings.labels === 'en' ? 'en' : 'pt', perLine: 4 };
+  const beat = song.beat || 0.5, barLen = (song.bpb || 4) * beat;
+  // agrupar notas simultâneas da mesma mão (acordes)
+  const groups = [];
+  song.notes.slice().sort((a, b) => (a.h > b.h) - (a.h < b.h) || a.t - b.t || a.m - b.m).forEach(n => {
+    const g = groups[groups.length - 1];
+    if (g && g.h === n.h && Math.abs(g.t - n.t) < 0.04) { g.ms.push(n.m); g.d = Math.max(g.d, n.d); }
+    else groups.push({ h: n.h, t: n.t, d: n.d, ms: [n.m] });
+  });
+  const nBars = Math.max(1, Math.ceil((song.dur - 0.01) / barLen));
+  const NM = () => O.names === 'en' ? (flats ? FLAT_EN : NAMES_EN) : (flats ? FLAT_PT : NAMES_PT);
+  const nmOf = m => NM()[pcOf(m)] + (O.oct ? `<sub>${octOf(m)}</sub>` : '');
+  const txtOf = m => NM()[pcOf(m)] + (O.oct ? octOf(m) : '');
+  const dense = groups.length / nBars > 9; if (dense) O.perLine = 2;
+  el.innerHTML = `<div class="kicker no-print"><a href="#letras" style="color:inherit">← Notas por letras</a></div>
+  <h2>${esc(song.title)}</h2>
+  <div class="ctrls no-print">
+    <div class="grp">Mão <div class="seg" data-g="hand"><button data-v="R">Direita</button><button data-v="L">Esquerda</button><button data-v="B">Ambas</button></div></div>
+    <div class="grp">Nomes <div class="seg" data-g="names"><button data-v="pt">Dó Ré Mi</button><button data-v="en">C D E</button></div></div>
+    <label class="tg"><input type="checkbox" data-a="oct" checked> Número da oitava (Dó4 = Dó central)</label>
+    <div class="grp">Compassos por linha <div class="seg" data-g="pl"><button data-v="2">2</button><button data-v="4">4</button><button data-v="8">8</button></div></div>
+  </div>
+  <div class="row no-print"><button class="btn" data-a="play">▶ Ouvir</button><button class="btn ghost" data-a="stop">■ Parar</button><button class="btn ghost" data-a="print">🖨 Imprimir</button><button class="btn ghost" data-a="copy">📋 Copiar como texto</button><button class="btn ghost" data-a="player">🎵 Abrir no leitor</button></div>
+  <div class="card no-print" style="margin-top:12px"><p class="note" style="margin:0"><b>Como ler:</b> cada caixa é um compasso (${song.bpb || 4} tempos). <span style="color:var(--blue);font-weight:700">Azul</span> = mão direita, <span style="color:var(--accent);font-weight:700">laranja</span> = mão esquerda. Lê da esquerda para a direita; as caixas mais largas são notas mais longas. Notas empilhadas tocam-se <b>juntas</b> (acorde). O número pequeno é a oitava: <b>4</b> é a do Dó central, 3 é abaixo, 5 é acima. Toca numa nota para a ouvir e ver no teclado.</p></div>
+  <div data-r="bars"></div><div class="fb" data-r="fb"></div>`;
+  function seg(g, v) { $$(`[data-g=${g}] button`, el).forEach(b => b.classList.toggle('on', b.dataset.v === String(v))); }
+  function render() {
+    seg('hand', O.hand); seg('names', O.names); seg('pl', O.perLine);
+    const show = g => O.hand === 'B' || g.h === O.hand;
+    let html = `<div style="display:grid;grid-template-columns:repeat(${O.perLine},minmax(0,1fr));gap:8px">`;
+    for (let b = 0; b < nBars; b++) {
+      const b0 = b * barLen, b1 = b0 + barLen;
+      const rows = ['R', 'L'].filter(h => (O.hand === 'B' || O.hand === h) && groups.some(g => g.h === h));
+      html += `<div class="lbar" data-bar="${b}" style="border:1.5px solid var(--line);border-radius:10px;background:#fff;padding:4px 6px 6px;break-inside:avoid">
+        <div style="font-size:10px;color:var(--muted);font-weight:700">${b + 1}</div>`;
+      rows.forEach(h => {
+        const gs = groups.filter(g => g.h === h && show(g) && g.t >= b0 - 0.02 && g.t < b1 - 0.02);
+        html += `<div style="display:flex;flex-wrap:wrap;gap:3px;align-items:flex-start;min-height:24px;padding:3px 0;${h === 'L' && rows.length > 1 ? 'border-top:1px dashed var(--line);' : ''}">`;
+        if (!gs.length) html += `<span style="color:var(--line);font-size:12px;padding:2px 4px">—</span>`;
+        gs.forEach(g => {
+          const col = h === 'L' ? 'var(--accent)' : 'var(--blue)', bg = h === 'L' ? 'var(--accent-soft)' : 'var(--blue-soft)';
+          const grow = clamp(Math.min(g.d, b1 - g.t) / beat, 0.25, 4);
+          html += `<button class="lnote" data-ms="${g.ms.join(',')}" data-d="${g.d}" style="flex:${grow} 0 auto;min-width:${dense ? 34 : 40}px;border:1.5px solid ${col};background:${bg};color:${col};border-radius:6px;font:700 12px/15px 'DM Sans',sans-serif;padding:2px 4px;text-align:left;white-space:nowrap;cursor:pointer">${g.ms.slice().sort((a, c) => c - a).map(nmOf).join('<br>')}</button>`;
+        });
+        html += `</div>`;
+      });
+      html += `</div>`;
+    }
+    $('[data-r=bars]', el).innerHTML = html + '</div>';
+  }
+  el.addEventListener('click', e => {
+    const n = e.target.closest('.lnote'); if (n) { const ms = n.dataset.ms.split(',').map(Number); ms.forEach(m => playNote(m, Math.min(1.5, +n.dataset.d), 0.75, 0.02)); return; }
+    const b = e.target.closest('[data-g] button'); if (!b) return; const g = b.parentElement.dataset.g;
+    if (g === 'hand') O.hand = b.dataset.v; if (g === 'names') O.names = b.dataset.v; if (g === 'pl') O.perLine = +b.dataset.v; render();
+  });
+  $('[data-a=oct]', el).onchange = e => { O.oct = e.target.checked; render(); };
+  $('[data-a=play]', el).onclick = () => {
+    clearTimers(); ac();
+    song.notes.forEach(n => { if (O.hand === 'B' || n.h === O.hand) playNote(n.m, Math.max(0.12, n.d), n.v || 0.7, 0.1 + n.t, { cls: n.h === 'L' ? 'f-playL' : 'f-play' }); });
+    for (let b = 0; b < nBars; b++) later(() => { $$('.lbar', el).forEach(x => x.style.borderColor = +x.dataset.bar === b ? 'var(--accent)' : ''); const cur2 = $(`.lbar[data-bar="${b}"]`, el); if (cur2 && b % O.perLine === 0) cur2.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, (0.1 + b * barLen) * 1000);
+  };
+  $('[data-a=stop]', el).onclick = () => { clearTimers(); $$('.lbar', el).forEach(x => x.style.borderColor = ''); };
+  $('[data-a=print]', el).onclick = () => { try { window.print(); } catch (e) { setFb($('[data-r=fb]', el), 'Este browser não deixa imprimir daqui. Usa “Copiar como texto”.', 'bad'); } };
+  $('[data-a=player]', el).onclick = () => go('musicas', song.id);
+  $('[data-a=copy]', el).onclick = async () => {
+    const lines = [song.title, ''];
+    ['R', 'L'].forEach(h => {
+      if (!(O.hand === 'B' || O.hand === h) || !groups.some(g => g.h === h)) return;
+      lines.push(h === 'R' ? 'MÃO DIREITA' : 'MÃO ESQUERDA');
+      let line = [];
+      for (let b = 0; b < nBars; b++) {
+        const gs = groups.filter(g => g.h === h && g.t >= b * barLen - 0.02 && g.t < (b + 1) * barLen - 0.02);
+        line.push(gs.map(g => g.ms.slice().sort((a, c) => a - c).map(txtOf).join('+')).join(' ') || '–');
+        if ((b + 1) % O.perLine === 0) { lines.push('| ' + line.join(' | ') + ' |'); line = []; }
+      }
+      if (line.length) lines.push('| ' + line.join(' | ') + ' |');
+      lines.push('');
+    });
+    const text = lines.join('\n');
+    try { await navigator.clipboard.writeText(text); setFb($('[data-r=fb]', el), 'Copiado! Cola numa nota ou mensagem.', 'ok'); }
+    catch (e) { $('[data-r=fb]', el).innerHTML = `<textarea style="width:100%;height:200px;font:13px monospace">${esc(text)}</textarea>`; }
+  };
+  render();
+}
+
+/* =========================================================
    INÍCIO / PAINEL
    ========================================================= */
 function heatmapSVG() {
@@ -2776,7 +2896,7 @@ function viewDefinicoes(el) {
    NAVEGAÇÃO
    ========================================================= */
 const VIEWS = [
-  ['inicio', '🏠', 'Início', viewInicio], ['licoes', '📚', 'Lições', viewLicoes], ['musicas', '🎵', 'Músicas', viewMusicas],
+  ['inicio', '🏠', 'Início', viewInicio], ['licoes', '📚', 'Lições', viewLicoes], ['musicas', '🎵', 'Músicas', viewMusicas], ['letras', '📝', 'Notas por letras', viewLetras],
   ['treino', '💪', 'Treino do dia', viewTreino], ['ouvido', '👂', 'Treino de ouvido', viewOuvido], ['leitura', '👁', 'Leitura de pauta', viewLeitura],
   ['ritmo', '🥁', 'Ritmo', viewRitmo], ['biblioteca', '📖', 'Escalas e acordes', viewBiblioteca], ['partitura', '📜', 'Ler partitura', viewPartitura], ['livre', '🎹', 'Tocar livre', viewLivre], ['definicoes', '⚙️', 'Definições', viewDefinicoes],
 ];
