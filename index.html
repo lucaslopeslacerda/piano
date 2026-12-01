@@ -263,6 +263,7 @@ body.midi-on #pianoHint{display:inline}
 <div class="dock" id="dock">
   <div class="pbar">
     <div class="l">
+      <button class="badge" id="kbStyle" style="border:0;cursor:pointer">🎹</button>
       <button class="badge" id="keysToggle" title="Mostrar/esconder o teclado do ecrã" style="border:0;cursor:pointer">⌨︎ Teclado</button>
       <div class="seg" id="labelSeg"><button data-v="pt">Dó Ré Mi</button><button data-v="en">C D E</button><button data-v="none">Sem nomes</button></div>
       <span class="badge" id="susBadge" title="Pedal de sustentação: barra de espaço ou pedal MIDI">Pedal</span>
@@ -899,6 +900,16 @@ function updateBadges() {
   const mi = $('#micBadge'); mi.classList.toggle('on', Mic.on); mi.textContent = Mic.on ? '🎤 a ouvir' : 'Micro';
 }
 $('#midiBadge').onclick = () => go('definicoes');
+// estilo do teclado: 'yamaha' (88 teclas, c¹, mini-pautas) ou 'normal'
+const isYamaha = () => S.settings.range === '88' && S.settings.octStyle === 'helm' && !!S.settings.keyStaff;
+function setKeyboardStyle(style) {
+  if (style === 'yamaha') Object.assign(S.settings, { range: '88', octStyle: 'helm', labels: 'en', keyStaff: true, hideKeys: false });
+  else Object.assign(S.settings, { range: '3', octStyle: 'sci', labels: 'pt', keyStaff: false });
+  save(); applyKeysVis(); applyRange(true); updateLabels(); updateKbStyleBtn();
+  if (cur.onKbStyle) cur.onKbStyle();
+}
+function updateKbStyleBtn() { const b = $('#kbStyle'); if (b) { b.textContent = isYamaha() ? '🎹 Teclado normal' : '🎹 Igual ao meu piano'; } }
+setTimeout(() => { const b = $('#kbStyle'); if (b) b.onclick = () => setKeyboardStyle(isYamaha() ? 'normal' : 'yamaha'); updateKbStyleBtn(); }, 0);
 function applyKeysVis() { $('#dock').classList.toggle('nokeys', !!S.settings.hideKeys); $('#keysToggle').textContent = S.settings.hideKeys ? '⌨︎ Mostrar teclado' : '⌨︎ Esconder teclado'; if (typeof updateDockH === 'function') updateDockH(); }
 $('#keysToggle').onclick = () => { S.settings.hideKeys = !S.settings.hideKeys; save(); applyKeysVis(); };
 setTimeout(applyKeysVis, 0);
@@ -2851,7 +2862,7 @@ function recToNotes(ev) {
 function viewLivre(el) {
   const st = S.settings;
   const instOpts = sel => Object.entries(INSTR).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${v.name}</option>`).join('');
-  el.innerHTML = `<div class="kicker">Tocar livre</div><h2>O teu piano</h2>
+  el.innerHTML = `<div class="kicker">Tocar livre</div><div class="row sp" style="margin:0"><h2 style="margin:4px 0 8px">O teu piano</h2><div class="seg" data-g="kbs"><button data-v="normal">Teclado normal</button><button data-v="yamaha">🎹 Igual à minha Yamaha</button></div></div>
   <div class="grid g2">
     <div class="card" style="margin:0"><div class="task-h">Acorde que estás a tocar</div><div class="chordbig" data-r="ch">—<small>toca várias notas juntas</small></div>
       <div class="row"><label class="tg"><input type="checkbox" data-a="fall" checked> Notas a subir (visualizador)</label></div></div>
@@ -2875,6 +2886,9 @@ function viewLivre(el) {
       <div class="reclist" data-r="list"></div></div>
   </div>`;
   const R = k => $(`[data-r=${k}]`, el), A = k => $(`[data-a=${k}]`, el);
+  const kbsUpd = () => $$('[data-g=kbs] button', el).forEach(b => b.classList.toggle('on', b.dataset.v === (isYamaha() ? 'yamaha' : 'normal')));
+  $('[data-g=kbs]', el).onclick = e => { const b = e.target.closest('button'); if (b) setKeyboardStyle(b.dataset.v); };
+  cur.onKbStyle = kbsUpd; kbsUpd();
   showFall(true, 'free'); Fall.free = [];
   A('fall').onchange = e => showFall(e.target.checked, 'free');
   cur.onChord = r => { R('ch').innerHTML = r ? `${esc(r.sym || '')} <small>${esc(r.name)}</small>` : '—<small>toca várias notas juntas</small>'; if (r && r.chord && !S.stats.chordId) { S.stats.chordId = 1; save(); checkAch(); } };
@@ -2960,8 +2974,8 @@ function viewDefinicoes(el) {
     if (g === 'range') { st.range = b.dataset.v; applyRange(); } if (g === 'labels') { st.labels = b.dataset.v; updateLabels(); } if (g === 'goal') { st.goal = +b.dataset.v; refreshHud(); } if (g === 'os') { st.octStyle = b.dataset.v; if (b.dataset.v === 'helm') st.labels = 'en'; updateLabels(); }
     save(); segs();
   });
-  A('mypiano').onclick = () => { st.range = '88'; st.octStyle = 'helm'; st.labels = 'en'; st.keyStaff = true; st.hideKeys = false; save(); applyKeysVis(); applyRange(true); segs(); A('kstaff').checked = true; toast('Teclado igual ao teu piano 🎹'); };
-  A('normalkb').onclick = () => { st.range = '3'; st.octStyle = 'sci'; st.labels = 'pt'; st.keyStaff = false; save(); applyRange(true); segs(); A('kstaff').checked = false; toast('Teclado normal'); };
+  A('mypiano').onclick = () => { setKeyboardStyle('yamaha'); segs(); A('kstaff').checked = true; toast('Teclado igual ao teu piano 🎹'); };
+  A('normalkb').onclick = () => { setKeyboardStyle('normal'); segs(); A('kstaff').checked = false; toast('Teclado normal'); };
   A('kstaff').onchange = e => { st.keyStaff = e.target.checked; save(); updateLabels(); updateDockH(); };
   A('midi').onclick = async () => { const err = await connectMIDI(); R('midi').textContent = err || (midiNames.length ? 'Ligado: ' + midiNames.join(', ') : 'Permissão dada, mas não encontrei nenhum teclado. Liga-o por USB/Bluetooth.'); };
   cur.onDevices = () => { R('midi').textContent = midiNames.length ? 'Ligado: ' + midiNames.join(', ') : 'Nenhum teclado ligado.'; };
