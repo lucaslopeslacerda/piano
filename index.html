@@ -2534,7 +2534,7 @@ function viewLetras(el, arg) {
   const groups = [];
   song.notes.slice().sort((a, b) => (a.h > b.h) - (a.h < b.h) || a.t - b.t || a.m - b.m).forEach(n => {
     const g = groups[groups.length - 1];
-    if (g && g.h === n.h && Math.abs(g.t - n.t) < 0.04) { g.ms.push(n.m); g.d = Math.max(g.d, n.d); }
+    if (g && g.h === n.h && Math.abs(g.t - n.t) < 0.04) { if (!g.ms.includes(n.m)) g.ms.push(n.m); g.d = Math.max(g.d, n.d); }
     else groups.push({ h: n.h, t: n.t, d: n.d, ms: [n.m] });
   });
   const nBars = Math.max(1, Math.ceil((song.dur - 0.01) / barLen));
@@ -2629,6 +2629,8 @@ function viewLetras(el, arg) {
     try { await navigator.clipboard.writeText(text); setFb($('[data-r=fb]', el), 'Copiado! Cola numa nota ou mensagem.', 'ok'); }
     catch (e) { $('[data-r=fb]', el).innerHTML = `<textarea style="width:100%;height:200px;font:13px monospace">${esc(text)}</textarea>`; }
   };
+  // seguir a numeração escolhida no resto da app (ex.: botão 🎹 da barra do teclado)
+  cur.onKbStyle = () => { O.helm = useHelm(); O.oct = true; if (O.helm) O.names = 'en'; render(); };
   render();
 }
 
