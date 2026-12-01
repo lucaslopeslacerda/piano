@@ -291,7 +291,15 @@ const ACC = { 0: '', 1: '♯', 2: '𝄪', 11: '♭', 10: '𝄫' };
 const LETTER_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const LETTER_IDX = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6];
 const ptName = m => NAMES_PT[pcOf(m)];
-const fullName = m => ptName(m) + octOf(m);
+// notação de Helmholtz (como nos autocolantes do piano): C₁ … C · c · c¹ (Dó central) · c² …
+const SUP = ['', '¹', '²', '³', '⁴', '⁵', '⁶'], SUBS = ['', '₁', '₂', '₃'];
+function helmName(m, names) {
+  const L = (names || NAMES_EN)[pcOf(m)], o = octOf(m);
+  if (o >= 3) return L.toLowerCase() + SUP[o - 3];
+  return L + SUBS[2 - o];
+}
+const useHelm = () => S.settings.octStyle === 'helm';
+const fullName = m => useHelm() ? helmName(m) : ptName(m) + octOf(m);
 const freq = m => 440 * Math.pow(2, (m - 69) / 12);
 const dia = m => Math.floor(m / 12) * 7 + LETTER_IDX[pcOf(m)];
 function spell(l, pc, en) { l = ((l % 7) + 7) % 7; const d = ((pc - NAT[l]) % 12 + 12) % 12; return (en ? LET_EN[l] : LET_PT[l]) + (ACC[d] ?? '?'); }
@@ -410,7 +418,7 @@ function majorFingering(ti) {
 const DEF = {
   lessons: {}, songs: {}, lib: { order: [], hidden: [] }, xp: 0, days: {}, best: {}, ach: {}, imported: [], recs: [],
   stats: { ear: 0, read: 0, notes: 0, workouts: 0, midi: 0, chordId: 0 },
-  settings: { labels: 'pt', range: '3', inst: 'piano', vol: 0.75, reverb: 0.18, midiSound: false, midiOut: true, goal: 10, split: false, splitPt: 60, leftInst: 'cordas', fallNames: true, micThresh: 0.012, kbOct: 4 }
+  settings: { octStyle: 'sci', labels: 'pt', range: '3', inst: 'piano', vol: 0.75, reverb: 0.18, midiSound: false, midiOut: true, goal: 10, split: false, splitPt: 60, leftInst: 'cordas', fallNames: true, micThresh: 0.012, kbOct: 4 }
 };
 function merge(a, b) { const o = Array.isArray(a) ? (Array.isArray(b) ? b : a) : { ...a }; if (Array.isArray(a)) return o; for (const k in b) { o[k] = (a[k] && typeof a[k] === 'object' && !Array.isArray(a[k]) && b[k] && typeof b[k] === 'object') ? merge(a[k], b[k]) : b[k]; } return o; }
 let S;
@@ -666,7 +674,7 @@ function buildPiano() {
   pianoEl.innerHTML = '';
   for (const k in keyEls) delete keyEls[k];
   let N = 0; for (let m = LOW; m <= HIGH; m++) if (!isBlack(m)) N++;
-  $('#pinner').style.minWidth = (N * 23) + 'px';
+  $('#pinner').style.minWidth = (N * (N > 40 ? 19 : 23)) + 'px';
   const ww = 100 / N, bw = ww * 0.6; let wi = 0;
   for (let m = LOW; m <= HIGH; m++) {
     const k = document.createElement('div'); k.dataset.m = m;
@@ -690,6 +698,7 @@ function updateLabels() {
     const pc = pcOf(+m), names = mode === 'en' ? NAMES_EN : NAMES_PT;
     const lbl = keyEls[m].querySelector('.lbl');
     if (mode === 'none') lbl.innerHTML = '';
+    else if (useHelm()) lbl.innerHTML = isBlack(+m) ? '' : helmName(+m);
     else lbl.innerHTML = names[pc] + (pc === 0 ? `<sub>${octOf(+m)}</sub>` : '');
   }
   $$('#labelSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === mode));
@@ -2461,7 +2470,7 @@ function viewLetras(el, arg) {
     el.innerHTML = '<p class="fb bad">Música não encontrada.</p>'; return;
   }
   const flats = keyUsesFlats(song.notes);
-  const O = { hand: 'B', oct: true, names: S.settings.labels === 'en' ? 'en' : 'pt', perLine: 4 };
+  const O = { hand: 'B', oct: true, helm: useHelm(), names: S.settings.labels === 'en' ? 'en' : 'pt', perLine: 4 };
   const beat = song.beat || 0.5, barLen = (song.bpb || 4) * beat;
   // agrupar notas simultâneas da mesma mão (acordes)
   const groups = [];
@@ -2472,23 +2481,23 @@ function viewLetras(el, arg) {
   });
   const nBars = Math.max(1, Math.ceil((song.dur - 0.01) / barLen));
   const NM = () => O.names === 'en' ? (flats ? FLAT_EN : NAMES_EN) : (flats ? FLAT_PT : NAMES_PT);
-  const nmOf = m => NM()[pcOf(m)] + (O.oct ? `<sub>${octOf(m)}</sub>` : '');
-  const txtOf = m => NM()[pcOf(m)] + (O.oct ? octOf(m) : '');
+  const nmOf = m => O.helm ? helmName(m, flats ? FLAT_EN : NAMES_EN) : NM()[pcOf(m)] + (O.oct ? `<sub>${octOf(m)}</sub>` : '');
+  const txtOf = m => O.helm ? helmName(m, flats ? FLAT_EN : NAMES_EN) : NM()[pcOf(m)] + (O.oct ? octOf(m) : '');
   const dense = groups.length / nBars > 9; if (dense) O.perLine = 2;
   el.innerHTML = `<div class="kicker no-print"><a href="#letras" style="color:inherit">← Notas por letras</a></div>
   <h2>${esc(song.title)}</h2>
   <div class="ctrls no-print">
     <div class="grp">Mão <div class="seg" data-g="hand"><button data-v="R">Direita</button><button data-v="L">Esquerda</button><button data-v="B">Ambas</button></div></div>
     <div class="grp">Nomes <div class="seg" data-g="names"><button data-v="pt">Dó Ré Mi</button><button data-v="en">C D E</button></div></div>
-    <label class="tg"><input type="checkbox" data-a="oct" checked> Número da oitava (Dó4 = Dó central)</label>
+    <div class="grp">Oitavas <div class="seg" data-g="os"><button data-v="sci">Dó4 / C4</button><button data-v="helm">Como no meu piano (c¹)</button><button data-v="none">Sem número</button></div></div>
     <div class="grp">Compassos por linha <div class="seg" data-g="pl"><button data-v="2">2</button><button data-v="4">4</button><button data-v="8">8</button></div></div>
   </div>
   <div class="row no-print"><button class="btn" data-a="play">▶ Ouvir</button><button class="btn ghost" data-a="stop">■ Parar</button><button class="btn ghost" data-a="print">🖨 Imprimir</button><button class="btn ghost" data-a="copy">📋 Copiar como texto</button><button class="btn ghost" data-a="player">🎵 Abrir no leitor</button></div>
-  <div class="card no-print" style="margin-top:12px"><p class="note" style="margin:0"><b>Como ler:</b> cada caixa é um compasso (${song.bpb || 4} tempos). <span style="color:var(--blue);font-weight:700">Azul</span> = mão direita, <span style="color:var(--accent);font-weight:700">laranja</span> = mão esquerda. Lê da esquerda para a direita; as caixas mais largas são notas mais longas. Notas empilhadas tocam-se <b>juntas</b> (acorde). O número pequeno é a oitava: <b>4</b> é a do Dó central, 3 é abaixo, 5 é acima. Toca numa nota para a ouvir e ver no teclado.</p></div>
+  <div class="card no-print" style="margin-top:12px"><p class="note" style="margin:0"><b>Como ler:</b> cada caixa é um compasso (${song.bpb || 4} tempos). <span style="color:var(--blue);font-weight:700">Azul</span> = mão direita, <span style="color:var(--accent);font-weight:700">laranja</span> = mão esquerda. Lê da esquerda para a direita; as caixas mais largas são notas mais longas. Notas empilhadas tocam-se <b>juntas</b> (acorde). ${useHelm() ? 'As oitavas estão escritas como nos autocolantes do teu piano: <b>c¹</b> é o Dó central, <b>c</b> a oitava abaixo, <b>C</b> a seguinte; <b>c²</b> é a oitava acima.' : 'O número pequeno é a oitava: <b>4</b> é a do Dó central, 3 é abaixo, 5 é acima.'} Toca numa nota para a ouvir e ver no teclado.</p></div>
   <div data-r="bars"></div><div class="fb" data-r="fb"></div>`;
   function seg(g, v) { $$(`[data-g=${g}] button`, el).forEach(b => b.classList.toggle('on', b.dataset.v === String(v))); }
   function render() {
-    seg('hand', O.hand); seg('names', O.names); seg('pl', O.perLine);
+    seg('hand', O.hand); seg('names', O.names); seg('pl', O.perLine); seg('os', O.helm ? 'helm' : O.oct ? 'sci' : 'none');
     const show = g => O.hand === 'B' || g.h === O.hand;
     let html = `<div style="display:grid;grid-template-columns:repeat(${O.perLine},minmax(0,1fr));gap:8px">`;
     for (let b = 0; b < nBars; b++) {
@@ -2514,9 +2523,9 @@ function viewLetras(el, arg) {
   el.addEventListener('click', e => {
     const n = e.target.closest('.lnote'); if (n) { const ms = n.dataset.ms.split(',').map(Number); ms.forEach(m => playNote(m, Math.min(1.5, +n.dataset.d), 0.75, 0.02)); return; }
     const b = e.target.closest('[data-g] button'); if (!b) return; const g = b.parentElement.dataset.g;
+    if (g === 'os') { O.helm = b.dataset.v === 'helm'; O.oct = b.dataset.v !== 'none'; if (b.dataset.v !== 'none') { S.settings.octStyle = b.dataset.v; save(); updateLabels(); } }
     if (g === 'hand') O.hand = b.dataset.v; if (g === 'names') O.names = b.dataset.v; if (g === 'pl') O.perLine = +b.dataset.v; render();
   });
-  $('[data-a=oct]', el).onchange = e => { O.oct = e.target.checked; render(); };
   $('[data-a=play]', el).onclick = () => {
     clearTimers(); ac();
     streamNotes(song.notes.filter(n => O.hand === 'B' || n.h === O.hand).map(n => ({ ...n, t: n.t + 0.1 })), { keep: true, cls: n => n.h === 'L' ? 'f-playL' : 'f-play' });
@@ -2877,6 +2886,7 @@ function viewDefinicoes(el) {
     <p class="note">O microfone reconhece <b>uma nota de cada vez</b> (melodias), não acordes. Funciona melhor num sítio silencioso e com auscultadores, para a app não se ouvir a si própria. Para acordes e as duas mãos, usa um teclado MIDI.</p></div>
   <div class="card"><h3>Teclado e aspeto</h3><div class="set">
     <span class="k">Tamanho do teclado</span><div class="seg" data-g="range"><button data-v="3">3 oitavas</button><button data-v="4">4 oitavas</button><button data-v="5">61 teclas</button><button data-v="88">88 teclas</button></div>
+    <span class="k">Nome das oitavas</span><div><div class="seg" data-g="os"><button data-v="sci">Científico (Dó4 = Dó central)</button><button data-v="helm">Como os autocolantes do meu piano (c¹ = Dó central)</button></div><p class="note" style="margin:6px 0 0">A notação “c¹” (Helmholtz) é a dos autocolantes da tua Yamaha: C₁ · C · c · c¹ · c² … Ao escolhê-la, os nomes passam para letras (C D E), como no piano.</p></div>
     <span class="k">Nomes nas teclas</span><div class="seg" data-g="labels"><button data-v="pt">Dó Ré Mi</button><button data-v="en">C D E</button><button data-v="none">Sem nomes</button></div>
     <span class="k">Objetivo diário</span><div class="seg" data-g="goal">${[5, 10, 15, 20, 30, 45].map(g => `<button data-v="${g}">${g} min</button>`).join('')}</div>
   </div></div>
@@ -2884,11 +2894,11 @@ function viewDefinicoes(el) {
   <div class="card"><h3>O teu progresso</h3><p class="note" style="margin-top:0">O progresso fica guardado neste browser, neste computador. Para o levar para outro, exporta e importa o ficheiro.</p>
     <div class="row"><button class="btn ghost" data-a="exp">⬇ Exportar progresso</button><label class="btn ghost">⬆ Importar progresso<input type="file" accept=".json" hidden data-a="imp"></label><button class="btn ghost" data-a="reset" style="border-color:var(--bad);color:var(--bad)">Apagar tudo</button></div><div class="fb" data-r="fb"></div></div>`;
   const R = k => $(`[data-r=${k}]`, el), A = k => $(`[data-a=${k}]`, el);
-  const segs = () => { $$('[data-g=range] button', el).forEach(b => b.classList.toggle('on', b.dataset.v === st.range)); $$('[data-g=labels] button', el).forEach(b => b.classList.toggle('on', b.dataset.v === st.labels)); $$('[data-g=goal] button', el).forEach(b => b.classList.toggle('on', +b.dataset.v === st.goal)); };
+  const segs = () => { $$('[data-g=range] button', el).forEach(b => b.classList.toggle('on', b.dataset.v === st.range)); $$('[data-g=labels] button', el).forEach(b => b.classList.toggle('on', b.dataset.v === st.labels)); $$('[data-g=goal] button', el).forEach(b => b.classList.toggle('on', +b.dataset.v === st.goal)); $$('[data-g=os] button', el).forEach(b => b.classList.toggle('on', b.dataset.v === (st.octStyle || 'sci'))); };
   segs();
   el.addEventListener('click', e => {
     const b = e.target.closest('[data-g] button'); if (!b) return; const g = b.parentElement.dataset.g;
-    if (g === 'range') { st.range = b.dataset.v; applyRange(); } if (g === 'labels') { st.labels = b.dataset.v; updateLabels(); } if (g === 'goal') { st.goal = +b.dataset.v; refreshHud(); }
+    if (g === 'range') { st.range = b.dataset.v; applyRange(); } if (g === 'labels') { st.labels = b.dataset.v; updateLabels(); } if (g === 'goal') { st.goal = +b.dataset.v; refreshHud(); } if (g === 'os') { st.octStyle = b.dataset.v; if (b.dataset.v === 'helm') st.labels = 'en'; updateLabels(); }
     save(); segs();
   });
   A('midi').onclick = async () => { const err = await connectMIDI(); R('midi').textContent = err || (midiNames.length ? 'Ligado: ' + midiNames.join(', ') : 'Permissão dada, mas não encontrei nenhum teclado. Liga-o por USB/Bluetooth.'); };
