@@ -192,6 +192,8 @@ kbd{font-family:inherit;font-size:11.5px;border:1px solid #8a8174;border-bottom-
 .staffed .middle .lbl{color:var(--accent)}
 .staffed .lbl{font-size:10.5px}
 @media (pointer:coarse){.piano.staffed{height:190px}}
+@media (pointer:coarse) and (max-width:600px){.piano.staffed{height:150px}.staffed .lbl{font-size:7px;margin-bottom:4px}.kst svg{height:34px}}
+@media (pointer:coarse) and (max-height:600px){.piano.staffed{height:130px}.kst svg{height:30px}}
 .dock.nokeys .pscroll .piano{display:none}
 .dock.nokeys #fall{height:calc(var(--fallH)*.8)}
 @media (max-width:600px){.lgrid{grid-template-columns:1fr!important}.pbar .r,#chordHud{display:none}}
@@ -670,6 +672,9 @@ const Metro = {
 /* =========================================================
    TECLADO NO ECRÃ
    ========================================================= */
+// telemóvel (iPhone): ecrã pequeno e tátil — as 88 teclas encolhem para caber
+const isPhone = () => matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 600;
+if (isPhone() && !S.settings.phoneDefaults) { Object.assign(S.settings, { range: '88', octStyle: 'helm', labels: 'en', keyStaff: true, phoneDefaults: true }); save(); }
 const RANGES = { '3': [48, 84], '4': [36, 84], '5': [36, 96], '88': [21, 108] };
 let LOW = 48, HIGH = 84, rangeOverride = null;
 const keyEls = {}; const KL = {};
@@ -688,7 +693,7 @@ function buildPiano() {
   pianoEl.innerHTML = '';
   for (const k in keyEls) delete keyEls[k];
   let N = 0; for (let m = LOW; m <= HIGH; m++) if (!isBlack(m)) N++;
-  $('#pinner').style.minWidth = (N * (N > 40 ? 19 : 23)) + 'px';
+  $('#pinner').style.minWidth = isPhone() ? '0px' : (N * (N > 40 ? 19 : 23)) + 'px';
   const ww = 100 / N, bw = ww * 0.6; let wi = 0;
   for (let m = LOW; m <= HIGH; m++) {
     const k = document.createElement('div'); k.dataset.m = m;
@@ -2939,7 +2944,7 @@ function viewDefinicoes(el) {
     <p class="note">O microfone reconhece <b>uma nota de cada vez</b> (melodias), não acordes. Funciona melhor num sítio silencioso e com auscultadores, para a app não se ouvir a si própria. Para acordes e as duas mãos, usa um teclado MIDI.</p></div>
   <div class="card"><h3>Teclado e aspeto</h3><div class="set">
     <span class="k">Tamanho do teclado</span><div class="seg" data-g="range"><button data-v="3">3 oitavas</button><button data-v="4">4 oitavas</button><button data-v="5">61 teclas</button><button data-v="88">88 teclas</button></div>
-    <span class="k">Igual ao meu piano</span><div><button class="btn acc" data-a="mypiano">🎹 Pôr o teclado igual à minha Yamaha</button> <label class="tg" style="margin-left:8px"><input type="checkbox" data-a="kstaff" ${st.keyStaff ? 'checked' : ''}> Mini-pauta em cada tecla</label><p class="note" style="margin:6px 0 0">88 teclas, nomes como nos autocolantes (c¹ = Dó central) e a pauta de cada nota desenhada na tecla.</p></div>
+    <span class="k">Igual ao meu piano</span><div><button class="btn acc" data-a="mypiano">🎹 Pôr o teclado igual à minha Yamaha</button> <button class="btn ghost" data-a="normalkb">Voltar ao teclado normal</button> <label class="tg" style="margin-left:8px"><input type="checkbox" data-a="kstaff" ${st.keyStaff ? 'checked' : ''}> Mini-pauta em cada tecla</label><p class="note" style="margin:6px 0 0">88 teclas, nomes como nos autocolantes (c¹ = Dó central) e a pauta de cada nota desenhada na tecla.</p></div>
     <span class="k">Nome das oitavas</span><div><div class="seg" data-g="os"><button data-v="sci">Científico (Dó4 = Dó central)</button><button data-v="helm">Como os autocolantes do meu piano (c¹ = Dó central)</button></div><p class="note" style="margin:6px 0 0">A notação “c¹” (Helmholtz) é a dos autocolantes da tua Yamaha: C₁ · C · c · c¹ · c² … Ao escolhê-la, os nomes passam para letras (C D E), como no piano.</p></div>
     <span class="k">Nomes nas teclas</span><div class="seg" data-g="labels"><button data-v="pt">Dó Ré Mi</button><button data-v="en">C D E</button><button data-v="none">Sem nomes</button></div>
     <span class="k">Objetivo diário</span><div class="seg" data-g="goal">${[5, 10, 15, 20, 30, 45].map(g => `<button data-v="${g}">${g} min</button>`).join('')}</div>
@@ -2956,6 +2961,7 @@ function viewDefinicoes(el) {
     save(); segs();
   });
   A('mypiano').onclick = () => { st.range = '88'; st.octStyle = 'helm'; st.labels = 'en'; st.keyStaff = true; st.hideKeys = false; save(); applyKeysVis(); applyRange(true); segs(); A('kstaff').checked = true; toast('Teclado igual ao teu piano 🎹'); };
+  A('normalkb').onclick = () => { st.range = '3'; st.octStyle = 'sci'; st.labels = 'pt'; st.keyStaff = false; save(); applyRange(true); segs(); A('kstaff').checked = false; toast('Teclado normal'); };
   A('kstaff').onchange = e => { st.keyStaff = e.target.checked; save(); updateLabels(); updateDockH(); };
   A('midi').onclick = async () => { const err = await connectMIDI(); R('midi').textContent = err || (midiNames.length ? 'Ligado: ' + midiNames.join(', ') : 'Permissão dada, mas não encontrei nenhum teclado. Liga-o por USB/Bluetooth.'); };
   cur.onDevices = () => { R('midi').textContent = midiNames.length ? 'Ligado: ' + midiNames.join(', ') : 'Nenhum teclado ligado.'; };
